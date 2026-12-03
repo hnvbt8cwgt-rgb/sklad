@@ -1,6 +1,6 @@
 // Офлайн-работа: всё нужное хранится в телефоне. Страница открывается из кэша сразу,
 // а при появлении интернета тихо подтягивает новую версию.
-const CACHE = 'sklad-20261123-0130';
+const CACHE = 'sklad-20261203-1748';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
