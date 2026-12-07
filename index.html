@@ -148,6 +148,7 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
   nav.tabs{left:50%;right:auto;transform:translateX(-50%);width:520px;bottom:12px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
   .toast{bottom:calc(var(--tabh) + 30px)}
 }
+[hidden]{display:none!important}
 .kinds{display:flex;flex-wrap:wrap;gap:6px}
 .kinds button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 11px;font-size:14px;min-height:38px}
 .kinds button.g{border-color:var(--accent);color:var(--accent);font-weight:600}
@@ -208,8 +209,18 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 
   <!-- DATA -->
   <section class="panel stack" id="p-data" hidden>
+    <div class="card stack" id="cloudCard">
+      <h2>Облако</h2>
+      <div class="small muted">iPhone и компьютер обмениваются данными сами, как только есть интернет. В подвале без сети всё сохраняется в телефоне и уходит в облако позже. Хранилище закрытое — видите только вы.</div>
+      <div class="small" id="clState"></div>
+      <div class="stack" id="clForm">
+        <div class="field"><label for="clToken">Ключ доступа (вставляется один раз на каждом устройстве)</label><input class="in mono" id="clToken" type="password" autocomplete="off" placeholder="github_pat_…"></div>
+        <div class="btns"><button class="btn pri" id="clGo">Подключить</button></div>
+      </div>
+      <div class="btns" id="clOn" hidden><button class="btn" id="clNow">Синхронизировать сейчас</button><button class="btn danger" id="clOff">Отключить на этом устройстве</button></div>
+    </div>
     <div class="card stack" id="syncCard">
-      <h2>iPhone ↔ компьютер</h2>
+      <h2>Передать файлом (без облака)</h2>
       <div class="small muted">Записи с обоих устройств складываются, ничего не теряется и не задваивается. Можно передавать сколько угодно раз.</div>
       <ol class="steps small">
         <li>На устройстве, где считали: <b>«Отправить на другое устройство»</b> → файл себе в Telegram/MAX, в «Файлы» или на флешку.</li>
@@ -427,7 +438,7 @@ function rebuildNom(){
 
 /* ---------- storage ---------- */
 function persistPending(){LS.set('pc_pending',[...S.pending.entries()])}
-function saveLocal(){if(S.mode!=='local')return;LS.set('pc_local',{meta:S.meta,nom:[...S.nomChunks.entries()],counts:[...S.counts.entries()]})}
+function saveLocal(fromCloud){if(S.mode!=='local')return;LS.set('pc_local',{meta:S.meta,nom:[...S.nomChunks.entries()],counts:[...S.counts.entries()]});if(!fromCloud&&typeof cloudSoon==='function')cloudSoon()}
 function writeCount(key,doc){
   if(S.mode==='demo'){S.counts.set(key,doc);refresh();return}
   if(S.mode==='local'){S.counts.set(key,doc);saveLocal();refresh();return}
@@ -470,7 +481,12 @@ function patchCount(key,base,patch){
 function updConn(){
   const c=$('conn');let t,cls='';
   if(S.mode==='demo'){t='Пример';cls='warn'}
-  else if(S.mode==='local'){t='Офлайн · в телефоне ✓';cls='ok'}
+  else if(S.mode==='local'&&CL.cfg){
+    if(CL.busy){t='Облако: синхронизирую…'}
+    else if(CL.err){t='Сохранено здесь · облако ждёт';cls='warn'}
+    else if(CL.ok){t='Облако ✓ '+hhmm(CL.ok);cls='ok'}
+    else{t='Облако: подключаюсь…'}}
+  else if(S.mode==='local'){t='Сохранено на устройстве ✓';cls='ok'}
   else if(S.mode==='loading'){t=S.slow?'Нет связи…':'Подключаюсь…';cls=S.slow?'warn':''}
   else if(S.pending.size){t=(S.err?'Ждёт связи: ':'Сохраняю: ')+S.pending.size;cls=S.err?'bad':'warn'}
   else if(S.slow){t='Может быть устаревшим';cls='warn'}
@@ -661,7 +677,7 @@ function renderData(){
   $('nomInfo').innerHTML=S.nom.length?`Загружено <b>${S.nom.length}</b> позиций${S.meta.importedAt?` · ${dday(S.meta.importedAt)} ${hhmm(S.meta.importedAt)}`:''}${S.meta.src?` · <span class="mono">${esc(S.meta.src)}</span>`:''}. Новая загрузка заменит список, записи подсчёта останутся.`:'Список ещё не загружен.';
   if(document.activeElement!==$('nmMain'))$('nmMain').value=locName('main');
   if(document.activeElement!==$('nmShop'))$('nmShop').value=locName('shop');
-  $('tryBox').hidden=S.mode==='demo';
+  $('tryBox').hidden=S.mode==='demo';renderCloud();
   $('bkRestore').hidden=S.mode!=='local';
   $('bkInfo').textContent=S.mode==='local'?'Данные хранятся только в этом телефоне. Сохраняйте копию в конце каждого дня подсчёта — в «Файлы» или себе в мессенджер.':'Все записи и номенклатура одним файлом — на всякий случай.';
 }
@@ -925,17 +941,16 @@ function mergeDoc(a,b,wiped){
   if(del.size)out.del=[...del];else delete out.del;
   return out;
 }
-$('syncFile').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;let B;
-  try{B=JSON.parse(await f.text());if(B.app!=='podschet-sklada')throw 0}catch(_){toast('Это не файл склада');e.target.value='';return}
-  if(S.mode==='demo'){toast('Сначала выйдите из примера');e.target.value='';return}
+// сливает чужие данные (файл или облако) с нашими; ничего не теряет и не задваивает
+async function mergeBackup(B){
   const wiped=Math.max(S.meta.wipedAt||0,(B.meta&&B.meta.wipedAt)||0);
-  // номенклатура из 1С: берём более свежую загрузку
   let nomNote='';
   if(B.meta&&(B.meta.importedAt||0)>(S.meta.importedAt||0)&&B.nom&&B.nom.length){
     S.meta={...S.meta,...B.meta};S.nomChunks=new Map(B.nom);rebuildNom();nomNote=` Список 1С обновлён (${S.nom.length} поз.).`;
     if(S.mode==='db'){try{for(const [id,c] of S.nomChunks)await S.db.doc('nom/'+id).set(c);await S.db.doc('meta/main').set(S.meta)}catch(_){}}
-  }else if(B.meta&&B.meta.wipedAt>(S.meta.wipedAt||0)){S.meta={...S.meta,wipedAt:B.meta.wipedAt}}
+  }
+  if(B.meta&&B.meta.locs&&(B.meta.locsAt||0)>(S.meta.locsAt||0))S.meta={...S.meta,locs:B.meta.locs,locsAt:B.meta.locsAt};
+  S.meta={...S.meta,wipedAt:wiped||undefined};
   const inc=new Map(B.counts||[]);const keys=new Set([...inc.keys(),...S.counts.keys(),...S.pending.keys()]);
   let added=0,changed=0;
   for(const k of keys){
@@ -946,11 +961,82 @@ $('syncFile').onchange=async e=>{
     changed++;added+=Math.max(0,(m?m.log.length:0)-before);
     if(S.mode==='db')S.pending.set(k,m);else S.counts.set(k,m);
   }
-  if(S.mode==='db'){persistPending();flush()}else saveLocal();
-  e.target.value='';
-  $('syncInfo').innerHTML=`<span style="color:var(--good)">✓ Принято с «${esc(B.from||'другого устройства')}» от ${dday(B.at)} ${hhmm(B.at)}: новых записей ${added}, обновлено позиций ${changed}.${nomNote}</span>`;
+  if(S.mode==='db'){persistPending();flush()}else saveLocal(true);
+  return {added,changed,nomNote};
+}
+$('syncFile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;let B;
+  try{B=JSON.parse(await f.text());if(B.app!=='podschet-sklada')throw 0}catch(_){toast('Это не файл склада');e.target.value='';return}
+  if(S.mode==='demo'){toast('Сначала выйдите из примера');e.target.value='';return}
+  const r=await mergeBackup(B);e.target.value='';
+  const cl='';
+  $('syncInfo').innerHTML=`<span style="color:var(--good)">✓ Принято с «${esc(B.from||'другого устройства')}» от ${dday(B.at)} ${hhmm(B.at)}: новых записей ${r.added}, обновлено позиций ${r.changed}.${r.nomNote}${cl}</span>`;
   toast('Данные объединены');refresh();
 };
+
+/* ---------- облако: закрытое хранилище GitHub ----------
+   Каждое устройство пишет свой файл devices/<устройство>.json и читает файлы остальных.
+   Писатели не мешают друг другу; слияние то же, что и для файла. Список 1С — nom.json. */
+const CL={cfg:LS.get('pc_cloud',null),dev:LS.get('pc_dev',null),seen:LS.get('pc_cl_seen',{}),pushed:'',busy:false,again:false,ok:0,err:''};
+if(!CL.dev){CL.dev=devName().replace(/[^\wа-яё]/gi,'')+'-'+Math.random().toString(36).slice(2,6);LS.set('pc_dev',CL.dev)}
+const ghUrl=p=>`https://api.github.com/repos/${CL.cfg.owner}/${CL.cfg.repo}/contents/${p}`;
+async function gh(p,opt={},raw=false){
+  const r=await fetch(ghUrl(p)+(opt.method?'':'?t='+Date.now()),{...opt,cache:'no-store',headers:{Authorization:'Bearer '+CL.cfg.token,Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',...(opt.body?{'Content-Type':'application/json'}:{})}});
+  if(r.status===404)return null;
+  if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}
+  return raw?r.text():r.json();
+}
+function b64(s){const b=new TextEncoder().encode(s);let o='';for(let i=0;i<b.length;i+=0x8000)o+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(o)}
+const ghPut=(p,text,sha)=>gh(p,{method:'PUT',body:JSON.stringify({message:CL.dev+' '+new Date().toISOString(),content:b64(text),...(sha?{sha}:{})})});
+async function cloudSync(){
+  if(!CL.cfg||S.mode!=='local')return;
+  if(CL.busy){CL.again=true;return}
+  CL.busy=true;CL.again=false;updConn();
+  try{
+    // 1. забрать изменения с других устройств
+    const list=await gh('devices')||[];let got=0;
+    const me=CL.dev+'.json';let mySha=null;
+    for(const f of list){
+      if(f.name===me){mySha=f.sha;continue}
+      if(CL.seen[f.name]===f.sha)continue;
+      const B=JSON.parse(await gh('devices/'+f.name,{},true));
+      const r=await mergeBackup(B);got+=r.added;CL.seen[f.name]=f.sha;
+    }
+    // 2. список 1С: берём более свежий, свой — отправляем
+    const root=await gh('')||[];const nf=root.find(f=>f.name==='nom.json');
+    if(nf&&CL.seen['nom.json']!==nf.sha){const N=JSON.parse(await gh('nom.json',{},true));CL.seen.nomAt=N.meta&&N.meta.importedAt||0;
+      if(CL.seen.nomAt>(S.meta.importedAt||0))await mergeBackup({meta:N.meta,nom:N.nom,counts:[]});CL.seen['nom.json']=nf.sha}
+    if(S.nom.length&&(S.meta.importedAt||0)>(CL.seen.nomAt||0)){
+      const r=await ghPut('nom.json',JSON.stringify({meta:S.meta,nom:[...S.nomChunks.entries()]}),nf&&nf.sha);CL.seen['nom.json']=r.content.sha;CL.seen.nomAt=S.meta.importedAt}
+    LS.set('pc_cl_seen',CL.seen);
+    // 3. отправить своё (всё, что знаю, вместе с полученным)
+    const B=backupData();delete B.nom;B.from=devName();B.dev=CL.dev;delete B.at;
+    const txt=JSON.stringify(B);
+    if(txt!==CL.pushed||!mySha){const r=await ghPut('devices/'+me,txt,mySha);CL.pushed=txt;CL.seen[me]=r.content.sha}
+    CL.ok=Date.now();CL.err='';if(got)toast(`Из облака: +${got} записей`);
+  }catch(e){CL.err=e.status===401||e.status===403?'ключ не подходит':e.status===409||e.status===422?'конфликт, повторю':navigator.onLine?'облако недоступно':'нет интернета';
+    if(e.status===409||e.status===422)CL.again=true}
+  finally{CL.busy=false;refresh();if(CL.again)setTimeout(cloudSync,1500)}
+}
+let clT;function cloudSoon(){if(!CL.cfg)return;clearTimeout(clT);clT=setTimeout(cloudSync,4000)}
+setInterval(()=>{if(document.visibilityState==='visible')cloudSync()},60000);
+window.addEventListener('online',()=>cloudSync());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')cloudSync()});
+function renderCloud(){
+  const c=CL.cfg,st=$('clState');if(!st)return;
+  st.innerHTML=!c?'Не подключено. Данные только на этом устройстве.':
+    CL.busy?'Синхронизирую…':CL.err?`<span style="color:var(--warn)">Ждёт: ${esc(CL.err)}. Всё сохранено здесь — отправится само, когда появится интернет.</span>`:
+    CL.ok?`<span style="color:var(--good)">✓ Синхронизировано в ${hhmm(CL.ok)}</span> · устройство «${esc(CL.dev)}»`:'Подключено, ждёт первой синхронизации.';
+  $('clForm').hidden=!!c;$('clOn').hidden=!c;
+}
+$('clGo').onclick=async()=>{
+  const t=$('clToken').value.trim();if(!t){toast('Вставьте ключ');return}
+  CL.cfg={owner:'hnvbt8cwgt-rgb',repo:'sklad-data',token:t};
+  try{await gh('README.md')}catch(e){CL.cfg=null;toast(e.status===401||e.status===403||e.status===404?'Ключ не подходит — проверьте доступ к sklad-data':'Нет связи с облаком');return}
+  LS.set('pc_cloud',CL.cfg);$('clToken').value='';toast('Облако подключено');cloudSync();
+};
+$('clNow').onclick=()=>cloudSync();
+$('clOff').onclick=()=>{CL.cfg=null;LS.set('pc_cloud',null);toast('Облако отключено на этом устройстве');refresh()};
 
 /* ---------- import ---------- */
 let IMP=null;
@@ -1024,7 +1110,7 @@ async function doImport(items){
 /* ---------- settings ---------- */
 $('saveNames').onclick=async()=>{
   const m=$('nmMain').value.trim()||'Основной склад',s=$('nmShop').value.trim()||'Цех';
-  S.meta={...S.meta,locs:{main:m,shop:s}};
+  S.meta={...S.meta,locs:{main:m,shop:s},locsAt:Date.now()};
   if(S.mode==='db'){try{await S.db.doc('meta/main').set(S.meta)}catch(e){toast('Не сохранилось — нет связи');return}}
   saveLocal();toast('Названия сохранены');refresh();
 };
@@ -1094,7 +1180,7 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
     const L=LS.get('pc_local',null);
     if(L){S.meta=L.meta||S.meta;S.nomChunks=new Map(L.nom||[]);S.counts=new Map(L.counts||[])}
     for(const [k,v] of S.pending){if(v)S.counts.set(k,v)}S.pending.clear();persistPending();saveLocal();
-    rebuildNom();refresh();return;
+    rebuildNom();refresh();cloudSync();return;
   }
   S.db=db;
   let gotMeta=false,gotNom=false,gotCounts=false;
@@ -1113,6 +1199,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261207-1318 -->
+<!-- build 20261207-1323 -->
 </body>
 </html>
