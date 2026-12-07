@@ -161,6 +161,7 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 .dt td.a{font-family:var(--f-mono);font-weight:600;white-space:nowrap}
 .dt tr[data-key]{cursor:pointer}.dt tr[data-key]:hover td{background:var(--sunk)}
 .dt .bad{color:var(--bad)}.dt .warn{color:var(--warn)}.dt .good{color:var(--good)}
+.dt tr.grp td{background:var(--accent-soft);font-weight:700;font-family:var(--f-head);font-size:14px}
 .dt tfoot td{font-weight:600;background:var(--sunk)}
 </style>
 
@@ -593,18 +594,20 @@ function totals(){
   }
   T.sum=T.main.s+T.shop.s;return T;
 }
-// топ категорий по сумме на складе, с разбивкой легковые / грузовые / общее
+// склад по типу авто, внутри — категории по сумме (сверху самое дорогое)
 function catTable(){
-  const M=new Map();let tot=0;
-  for(const it of allItems()){const q=qAll(it);if(!q)continue;const s=q*(it.price||0);
-    let r=M.get(it.cat);if(!r)M.set(it.cat,r={q:0,s:0,v:{}});r.q+=q;r.s+=s;r.v[it.veh]=(r.v[it.veh]||0)+s;tot+=s}
-  if(!M.size)return '';
-  const rows=[...M.entries()].sort((a,b)=>b[1].s-a[1].s);
-  const vs=VEH.map(v=>rows.reduce((a,[,r])=>a+(r.v[v]||0),0));
-  return `<div class="card stack" style="padding:0;overflow:hidden"><div style="padding:14px 14px 0"><h2>По категориям</h2><div class="small muted">Сумма факта по закупочным ценам, сверху — самое дорогое</div></div>
-  <div class="tbl"><table class="dt" style="border:0;border-radius:0"><thead><tr><th>Категория</th><th class="n">Шт</th>${VEH.map(v=>`<th class="n">${v}</th>`).join('')}<th class="n">Итого</th><th class="n">Доля</th></tr></thead><tbody>
-  ${rows.map(([c,r])=>`<tr><td>${esc(c)}</td><td class="n">${fmtN(r.q)}</td>${VEH.map(v=>`<td class="n">${r.v[v]?fmtN(Math.round(r.v[v])):''}</td>`).join('')}<td class="n"><b>${fmtN(Math.round(r.s))}</b></td><td class="n">${tot?Math.round(r.s/tot*100):0}%</td></tr>`).join('')}
-  </tbody><tfoot><tr><td>Итого</td><td></td>${vs.map(x=>`<td class="n">${fmtN(Math.round(x))}</td>`).join('')}<td class="n">${fmtN(Math.round(tot))}</td><td class="n">100%</td></tr></tfoot></table></div></div>`;
+  const V=new Map();let tot=0;
+  for(const it of allItems()){const q=qAll(it);if(!q)continue;const s=q*(it.price||0);tot+=s;
+    let v=V.get(it.veh);if(!v)V.set(it.veh,v={q:0,s:0,p:0,c:new Map()});v.q+=q;v.s+=s;v.p++;
+    let r=v.c.get(it.cat);if(!r)v.c.set(it.cat,r={q:0,s:0,p:0});r.q+=q;r.s+=s;r.p++}
+  if(!V.size)return '';
+  const pct=s=>tot?Math.round(s/tot*100)+'%':'';
+  const body=VEH.filter(v=>V.has(v)).map(v=>{const g=V.get(v);
+    return `<tr class="grp"><td>${esc(v)}</td><td class="n">${g.p}</td><td class="n">${fmtN(g.q)}</td><td class="n">${fmtN(Math.round(g.s))}</td><td class="n">${pct(g.s)}</td></tr>`+
+      [...g.c.entries()].sort((a,b)=>b[1].s-a[1].s).map(([c,r])=>`<tr><td style="padding-left:24px">${esc(c)}</td><td class="n">${r.p}</td><td class="n">${fmtN(r.q)}</td><td class="n">${fmtN(Math.round(r.s))}</td><td class="n">${pct(r.s)}</td></tr>`).join('')}).join('');
+  return `<div class="card stack" style="padding:0;overflow:hidden"><div style="padding:14px 14px 0"><h2>По типу авто и категориям</h2><div class="small muted">Сумма факта по закупочным ценам. Внутри — сверху самое дорогое</div></div>
+  <div class="tbl"><table class="dt" style="border:0;border-radius:0"><thead><tr><th></th><th class="n">Поз.</th><th class="n">Шт</th><th class="n">Сумма, ₽</th><th class="n">Доля</th></tr></thead><tbody>${body}</tbody>
+  <tfoot><tr><td>Весь склад</td><td></td><td></td><td class="n">${fmtN(Math.round(tot))}</td><td class="n">100%</td></tr></tfoot></table></div></div>`;
 }
 function renderTot(){
   const T=totals(),p=$('p-tot');
@@ -639,12 +642,13 @@ function renderTot(){
     <h2>Как загрузить в 1С</h2>
     <ol class="steps">
       <li>Сначала на <b>копии базы</b>. В 1С должны быть склады «${esc(locName('main'))}» и «${esc(locName('shop'))}».</li>
+      <li><b>Папки (один раз).</b> В справочнике «Номенклатура» создайте группы по листу «0 Папки для 1С»: сверху <b>Легковые / Грузовые / Общее</b>, внутри — категории, например «Картриджи (легковые)». В скобках тип авто, чтобы у папок не было одинаковых имён.</li>
       <li><b>Новая номенклатура.</b> Справочник «Номенклатура» → <i>Загрузить из внешнего источника</i> → вставить лист 1 → сопоставить колонки: Наименование, <b>Наименование для печати</b> (оно идёт в счета и заказ-наряды, без артикула), Артикул, Производитель, Группа, Ед. → загрузить. «Код» 1С присвоит сам — это и есть внутренний номер. Если какого-то поля в 1С нет, колонку пропустите.</li>
-      <li><b>Инвентаризация.</b> Документ «Инвентаризация запасов» → склад «${esc(locName('main'))}» → в таблице <i>Загрузить из внешнего источника</i> → вставить лист 2. Сопоставление — по <b>артикулу</b>. Красных (не найденных) строк быть не должно: если есть — значит, пропущен шаг 2.</li>
+      <li><b>Инвентаризация.</b> Документ «Инвентаризация запасов» → склад «${esc(locName('main'))}» → в таблице <i>Загрузить из внешнего источника</i> → вставить лист 2. Сопоставление — по <b>артикулу</b>. Красных (не найденных) строк быть не должно: если есть — значит, пропущен шаг 3.</li>
       <li>Проверить, что учётное количество заполнено, и итог совпал с суммой выше. Записать, провести. Так же лист 3 — для «${esc(locName('shop'))}».</li>
       <li>На основании инвентаризации: <b>«Оприходование запасов»</b> (излишки) и <b>«Списание запасов»</b> (недостачи).</li>
     </ol>
-    <div class="muted">В новой базе с 01.01.2027 вместо шагов 3–5 — документ «Ввод начальных остатков» → раздел «Запасы» → загрузить листы 2 и 3. Дальше перенос из основного склада в цех оформляйте в 1С «Перемещением запасов».</div>
+    <div class="muted">В новой базе с 01.01.2027 вместо шагов 4–6 — документ «Ввод начальных остатков» → раздел «Запасы» → загрузить листы 2 и 3. Дальше перенос из основного склада в цех оформляйте в 1С «Перемещением запасов».</div>
   </div>`;
   $('copySum').onclick=()=>copyText(String(Math.round(T.sum)),'Сумма скопирована');
   $('zeroMissing').onchange=e=>LS.set('pc_zero',e.target.checked);
@@ -820,12 +824,17 @@ function exportRows(l,zero){
   rows.sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'ru'));return rows;
 }
 const H_INV=['Артикул','Номенклатура','Производитель','Ед.','Количество','Цена','Сумма'];
-const H_NEW=['Наименование','Наименование для печати','Артикул','Производитель','Группа','Техника','Единица измерения','Цена закупки'];
+// папки номенклатуры в 1С: Тип авто → Категория. Имя подпапки уникальное («Картриджи (легковые)»), чтобы 1С не путала одинаковые папки
+const subGroup=it=>it.veh==='Общее'?it.cat:`${it.cat} (${it.veh.toLowerCase()})`;
+const H_NEW=['Наименование','Наименование для печати','Артикул','Производитель','Группа','Папка верхняя','Единица измерения','Цена закупки'];
 function newNomRows(){
   return allItems().filter(it=>!it.inNom&&it.log.length&&qAll(it)!==0)
-    .sort((a,b)=>a.cat.localeCompare(b.cat,'ru')||String(a.art).localeCompare(String(b.art),'ru'))
-    .map(it=>[it.name,it.pname||printName(kindOf(it.name)||'')||it.name,it.art,it.mfr||'',it.cat,it.veh,it.unit,it.price??'']);
+    .sort((a,b)=>VEH.indexOf(a.veh)-VEH.indexOf(b.veh)||a.cat.localeCompare(b.cat,'ru')||String(a.art).localeCompare(String(b.art),'ru'))
+    .map(it=>[it.name,it.pname||printName(kindOf(it.name)||'')||it.name,it.art,it.mfr||'',subGroup(it),it.veh,it.unit,it.price??'']);
 }
+// список папок для 1С, которые нужно создать заранее
+function groupTree(){const m=new Map();for(const it of allItems()){if(!qAll(it))continue;if(!m.has(it.veh))m.set(it.veh,new Set());m.get(it.veh).add(subGroup(it))}
+  const out=[['Папка верхняя','Подпапка']];for(const v of VEH)if(m.has(v))for(const g of [...m.get(v)].sort((a,b)=>a.localeCompare(b,'ru')))out.push([v,g]);return out}
 const cellTxt=v=>typeof v==='number'?String(v).replace('.',','):String(v??'').replace(/[\t\n]/g,' ');
 function tsv(l){
   const rows=l==='new'?newNomRows():exportRows(l,LS.get('pc_zero',true));
@@ -847,6 +856,8 @@ async function exportXlsx(){
   const nw=newNomRows();
   const wsN=XLSX.utils.aoa_to_sheet([H_NEW,...nw]);wsN['!cols']=[{wch:44},{wch:34},{wch:18},{wch:16},{wch:18},{wch:10},{wch:10},{wch:12}];
   XLSX.utils.book_append_sheet(wb,wsN,'1 Новая номенклатура');
+  const wsG=XLSX.utils.aoa_to_sheet(groupTree());wsG['!cols']=[{wch:16},{wch:34}];
+  XLSX.utils.book_append_sheet(wb,wsG,'0 Папки для 1С');wb.SheetNames.unshift(wb.SheetNames.pop());
   // 2–3. Документ инвентаризации по каждому складу
   let n=2;
   for(const l of ['main','shop']){
@@ -1102,6 +1113,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261207-1314 -->
+<!-- build 20261207-1318 -->
 </body>
 </html>
