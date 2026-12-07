@@ -489,6 +489,25 @@ const catOf=name=>CAT_OF.get(kindOf(name))||'Прочее';
 const VEH=['Легковые','Грузовые','Общее'];
 const TRUCK=/камаз|kamaz|газон|газ-|\bмаз\b|\bman\b|scania|скания|\bdaf\b|volvo fh|actros|axor|atego|renault (premium|magnum|kerax)|cummins|камминс|komatsu|caterpillar|\bcat\b|\bjcb\b|john deere|грузов|автобус|\bпаз\b|лиаз|нефаз|\bhino\b|isuzu (elf|forward|nqr|npr)|fuso|shacman|shaanxi|howo|sitrak|\bfaw\b|dongfeng|foton|yuchai|weichai|deutz|perkins|трактор|мтз|грейдер|экскаватор|спецтех|ямз|ммз|bogdan|county|hyundai hd|евро-?[345]|\bhx[3-9]\d|\bhe[2-9]\d\d|\bs[2-4][a-z]?-|\bk2[4-9]|\bgt3[0-9]|\bgt4[0-9]|tv[4-9]\d/i;
 function vehOf(name,art){const c=catOf(name);if(TRUCK.test(name+' '+(art||'')))return 'Грузовые';if(c==='Крепёж'||c==='Масла и фильтры'||c==='Шланги и патрубки')return 'Общее';return 'Легковые'}
+/* ---------- производители: кнопки + «Другой», последний запоминается ---------- */
+// [как пишем в 1С, подпись на кнопке, как ещё могут написать]
+const MFRS=[['Tenbores','TBS · Tenbores',/^(tbs|tenbores|тбс)$/],['E&E Turbo','E&E Turbo',/^(e&e|ee|e&eturbo|eeturbo|ие)$/],['Jrone','Jrone',/^(jrone|jroneturbo|джрон)$/],['SL Turbo','SL Turbo',/^(sl|slturbo)$/]];
+const canonMfr=s=>{const t=String(s||'').trim();const n=t.toLowerCase().replace(/[\s\-.]/g,'');for(const [v,,re] of MFRS)if(re.test(n))return v;return t};
+// рисует выбор производителя; input остаётся источником значения (скрыт, пока выбрана кнопка)
+function mfrPicker(boxId,inputId,onChange){
+  const box=$(boxId),inp=$(inputId);
+  const draw=()=>{const v=canonMfr(inp.value),known=MFRS.some(m=>m[0]===v);
+    box.innerHTML=MFRS.map(([val,lab])=>`<button type="button" data-v="${esc(val)}" aria-pressed="${v===val}">${esc(lab)}</button>`).join('')+
+      `<button type="button" class="more" data-v="" aria-pressed="${!!v&&!known}">${v&&!known?esc(v):'Другой…'}</button>`;
+    inp.hidden=known||!v&&!box.dataset.other};
+  box.onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.v;
+    if(v){inp.value=inp.value===v?'':v;box.dataset.other=''}            // повторное нажатие снимает выбор
+    else{box.dataset.other='1';if(MFRS.some(m=>m[0]===inp.value))inp.value='';draw();inp.hidden=false;inp.focus();return}
+    draw();onChange&&onChange()};
+  inp.addEventListener('input',()=>{onChange&&onChange()});
+  inp.addEventListener('change',()=>{inp.value=canonMfr(inp.value);draw();onChange&&onChange()});
+  draw();
+}
 const buildName=(kind,art,mfr)=>[kind,art,mfr].map(s=>String(s||'').trim()).filter(Boolean).join(' ');
 const printName=kind=>(KIND_BY.get(kind)||[kind,kind])[1];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -800,7 +819,7 @@ function openItem(key){
       <div class="field"><label for="shPrice">Цена закупки, ₽</label><input class="in" id="shPrice" inputmode="decimal" value="${it.price!=null?it.price:''}" placeholder="нет цены"></div>
       <div class="field"><label for="shUnit">Ед.</label><input class="in" id="shUnit" value="${esc(it.unit)}"></div>
     </div>
-    <div class="field"><label for="shMfr">Производитель</label><input class="in" id="shMfr" value="${esc(it.mfr)}" placeholder="например Garrett"></div>
+    <div class="field"><label>Производитель</label><div class="kinds" id="shMfrs"></div><input class="in" id="shMfr" value="${esc(it.mfr)}" placeholder="впишите производителя"></div>
     ${it.inNom?'':`<div class="field"><label for="shName">Наименование</label><input class="in" id="shName" value="${esc(it.name)}"></div>
     <div class="field"><label for="shPname">Наименование для печати</label><input class="in" id="shPname" value="${esc(it.pname||printName(kindOf(it.name)||''))}"></div>`}
     <div class="map">
@@ -810,6 +829,7 @@ function openItem(key){
     <div><div class="sec"><h3>Записи по позиции</h3></div><div class="list log" id="shLog" style="margin-top:6px"></div></div>`;
   $('ov').hidden=false;
   $('shX').onclick=closeSheet;
+  mfrPicker('shMfrs','shMfr');
   const qv=$('qv');
   const val=()=>{const n=parseNum(qv.value);return n==null?0:n};
   $('qm').onclick=()=>{qv.value=fmtIn(Math.max(0,val()-1));updBtns()};
@@ -836,7 +856,7 @@ function savePriceUnit(){
   const patch={};
   if((p??null)!==(it.price??null))patch.price=(it.inNom&&p===nomP)?null:p;
   if(u!==it.unit)patch.unit=u;
-  const mf=$('shMfr').value.trim();if(mf!==(it.mfr||''))patch.mfr=mf;
+  const mf=canonMfr($('shMfr').value);if(mf!==(it.mfr||''))patch.mfr=mf;
   if($('shName')){const v=$('shName').value.trim();if(v&&v!==it.name)patch.name=v}
   if($('shPname')){const v=$('shPname').value.trim();if(v!==(it.pname||''))patch.pname=v}
   if($('shCat').value!==it.cat)patch.cat=$('shCat').value;
@@ -865,7 +885,7 @@ function openNew(art){
     <div class="trow"><h2 style="margin:0">Новая позиция</h2><button class="sh-close" id="shX" aria-label="Закрыть">×</button></div>
     <div class="small muted">Её нет в списке из 1С. В файле для 1С она попадёт на лист «1 Новая номенклатура» — его загружают в справочник первым.</div>
     <div class="field"><label for="nArt">Артикул</label><input class="in mono" id="nArt" value="${esc(art)}" autocapitalize="characters"></div>
-    <div class="field"><label for="nMfr">Производитель</label><input class="in" id="nMfr" placeholder="например Garrett, Melett, Jrone"></div>
+    <div class="field"><label>Производитель <span style="text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint)">— запоминается для следующей</span></label><div class="kinds" id="nMfrs"></div><input class="in" id="nMfr" value="${esc(LS.get('pc_lastMfr',''))}" placeholder="впишите производителя"></div>
     <div class="field"><label>Что это</label><div class="kinds" id="nKinds"></div><div class="small muted" id="nSimilar"></div></div>
     <div class="field"><label for="nName">Наименование (в 1С, с артикулом)</label><input class="in" id="nName" placeholder="выберите вид выше или впишите"></div>
     <div class="field"><label for="nPname">Наименование для печати (без артикула)</label><input class="in" id="nPname" placeholder="так увидит клиент в документах"></div>
@@ -899,20 +919,20 @@ function openNew(art){
   };
   $('nKinds').onclick=e=>{const b=e.target.closest('button');if(!b)return;
     if(b.classList.contains('more')){showAll=true;drawKinds();return}
-    kind=b.textContent;autoName=true;autoP=true;regen();drawKinds();$('nMfr').value?$('nPrice').focus():$('nMfr').focus()};
+    kind=b.textContent;autoName=true;autoP=true;regen();drawKinds();$('nPrice').focus()};
   $('nArt').oninput=()=>{kind=null;drawKinds();regen()};
-  $('nMfr').oninput=regen;
+  mfrPicker('nMfrs','nMfr',regen);
   $('nName').oninput=()=>{autoName=false;regen()};
   $('nPname').oninput=()=>{autoP=false};
   $('nCat').onchange=()=>{autoCat=false};$('nVeh').onchange=()=>{autoVeh=false};
   drawKinds();regen();
-  setTimeout(()=>$('nMfr').focus(),60);
+  setTimeout(()=>{if(!wide())return;($('nName').value?$('nPrice'):$('nArt')).focus()},60);
   $('nGo').onclick=()=>{
     const a=$('nArt').value.trim(),nm=$('nName').value.trim();
     if(!a&&!nm){toast('Нужен артикул или название');return}
     if(!nm){toast('Выберите, что это, или впишите наименование');return}
     const q=parseNum($('nQty').value)||0;
-    const mf=$('nMfr').value.trim();
+    const mf=canonMfr($('nMfr').value);LS.set('pc_lastMfr',mf);
     const key=keyOf(a,nm,mf);
     const base={art:a,name:nm,mfr:mf,unit:$('nUnit').value.trim()||'шт',price:parseNum($('nPrice').value),inNom:S.nomMap.has(key)};
     const extra={pname:$('nPname').value.trim(),cat:autoCat?'':$('nCat').value,veh:autoVeh?'':$('nVeh').value};
@@ -1167,7 +1187,7 @@ function parseImp(){
     const qRaw=g(r,'qty');const qty=map.qty>=0?parseNum(qRaw):null;
     if(map.qty>=0&&qty==null&&!art)continue; // строка группы
     const sum=map.sum>=0?parseNum(g(r,'sum')):null;let price=map.price>=0?parseNum(g(r,'price')):null;
-    const mfr=String(g(r,'mfr')).trim();
+    const mfr=canonMfr(g(r,'mfr'));
     const key=keyOf(art,name,mfr);const ex=out.get(key);
     if(ex){if(qty!=null)ex.qty=(ex.qty||0)+qty;if(sum!=null)ex.sum=(ex.sum||0)+sum;if(price!=null&&ex.price==null)ex.price=price}
     else out.set(key,{art,name:name||art,unit:String(g(r,'unit')).trim()||'шт',qty,sum,price,mfr});
@@ -1293,6 +1313,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261207-1340 -->
+<!-- build 20261207-1705 -->
 </body>
 </html>
