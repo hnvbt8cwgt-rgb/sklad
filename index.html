@@ -156,6 +156,28 @@ button.row:active{background:var(--hover)}
 .filters.sub button{font-size:12px;padding:0 11px;min-height:30px}
 
 /* выбор вида детали */
+/* строка полки */
+.zonebar{display:flex;align-items:center;gap:8px;width:100%;margin-top:8px;border:1px dashed var(--line-strong);background:transparent;border-radius:var(--r);padding:0 12px;min-height:40px;color:var(--muted);font-size:13px;text-align:left}
+.zonebar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}
+.zonebar b{color:var(--fg);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zonebar .zs{margin-left:auto;font-family:var(--f-mono);font-size:11px;color:var(--faint);white-space:nowrap}
+.zonebar .chev{margin-left:4px}
+.zonebar.on{border-style:solid;border-color:var(--accent-line);background:var(--accent-soft)}
+.zonebar.on svg:first-child{color:var(--accent)}
+/* кнопка камеры в поиске */
+.searchbox .cam{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-fg);display:flex;align-items:center;justify-content:center}
+.searchbox .cam svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.searchbox input{padding-right:94px}
+/* сканер */
+.scan{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center}
+.scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scan-frame{position:relative;width:min(78vw,420px);height:min(34vw,170px);border-radius:14px;box-shadow:0 0 0 100vmax rgba(0,0,0,.55);outline:2px solid var(--accent)}
+.scan-frame i{position:absolute;left:8px;right:8px;top:50%;height:2px;background:var(--bad);box-shadow:0 0 12px var(--bad);opacity:.85}
+.scan-top{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.scan-top span{background:rgba(22,24,27,.85);border:1px solid var(--accent-line);color:var(--accent-hi);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600}
+.scan-top span:empty{visibility:hidden}
+.scan-bot{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom,0px));left:16px;right:16px;display:flex;flex-direction:column;align-items:center;gap:12px;color:#fff;font-size:15px;text-align:center}
+.scan-bot .btn{background:rgba(30,33,37,.9)}
 .kinds{display:flex;flex-wrap:wrap;gap:6px}
 .kinds button{border:1px solid var(--line-strong);background:var(--raised);border-radius:var(--r-sm);padding:0 12px;font-size:14px;min-height:38px;color:var(--fg)}
 .kinds button.g{border-color:var(--accent-line);color:var(--accent-hi)}
@@ -270,6 +292,7 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
       <button id="roomMain" aria-pressed="true"><span id="roomMainName">Основной склад</span><span class="n" id="roomMainSum">—</span></button>
       <button id="roomShop" aria-pressed="false"><span id="roomShopName">Цех</span><span class="n" id="roomShopSum">—</span></button>
     </div>
+    <button class="zonebar" id="zoneBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M20 4v16M4 9h16M4 15h16"/></svg><span class="zl">Полка</span><b id="zoneName">не выбрана</b><span class="zs" id="zoneSum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
   </div>
 </header>
 
@@ -281,6 +304,7 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
     <div class="searchbox">
       <input class="in" id="q" type="search" placeholder="Артикул или название" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Поиск по артикулу">
       <button class="x" id="qClear" aria-label="Очистить">×</button>
+      <button class="cam" id="camBtn" type="button" aria-label="Сканировать камерой"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></button>
     </div>
     <div id="results"></div>
     <div id="recentWrap">
@@ -295,6 +319,8 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
     <div class="filters" id="filters"></div>
     <div class="filters sub" id="fVeh"></div>
     <div class="filters sub" id="fCat"></div>
+    <div class="filters sub" id="fZone"></div>
+    <div class="btns"><button class="btn" id="printList" type="button">Печать наклеек: <span id="printListN">0</span> поз.</button></div>
     <div id="listBox"></div>
   </section>
 
@@ -303,6 +329,19 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
 
   <!-- DATA -->
   <section class="panel stack" id="p-data" hidden>
+    <div class="card stack" id="zonesCard">
+      <h2>Полки и стеллажи</h2>
+      <div class="small muted">Заведите полки, распечатайте на них наклейки — тогда сканер сам переключает полку, а в «Итогах» видно, что уже обошли.</div>
+      <div id="zonesList"></div>
+      <div class="map"><div class="field"><label for="zNew">Новая полка в «<span id="zLocName"></span>»</label><input class="in" id="zNew" placeholder="например Стеллаж 3, полка 2"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="zAdd">Добавить</button></div></div>
+      <div class="btns"><button class="btn" id="zPrint">Печать наклеек полок</button></div>
+    </div>
+    <div class="card stack" id="labelsCard">
+      <h2>Наклейки</h2>
+      <div class="small muted">Формат печати. Наклейки на позиции печатаются из «Списка» (кнопка над списком) или из карточки позиции.</div>
+      <div class="field"><label for="lblFmt">Формат</label><select class="in" id="lblFmt"></select></div>
+    </div>
     <div class="card stack" id="cloudCard">
       <h2>Облако</h2>
       <div class="small muted">iPhone и компьютер обмениваются данными сами, как только есть интернет. В подвале без сети всё сохраняется в телефоне и уходит в облако позже. Хранилище закрытое — видите только вы.</div>
@@ -375,6 +414,13 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
 
 <div class="ov" id="ov" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" hidden></div>
+<div class="scan" id="scan" hidden>
+  <video id="scanVid" playsinline muted></video>
+  <div class="scan-frame"><i></i></div>
+  <div class="scan-top"><span id="scanZone"></span><button class="sh-close" id="scanX" aria-label="Закрыть">×</button></div>
+  <div class="scan-bot"><div id="scanMsg">Наведите на штрихкод</div><button class="btn" id="scanType" type="button">Ввести вручную</button></div>
+</div>
+<iframe id="printFrame" title="печать" style="position:fixed;width:0;height:0;border:0;right:0;bottom:0"></iframe>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -521,7 +567,7 @@ const S={
   db:null, mode:'loading', // loading | db | local | demo
   nom:[], nomMap:new Map(), meta:{locs:{main:'Основной склад',shop:'Цех'},chunks:0},
   counts:new Map(), pending:new Map(),
-  loc:LS.get('pc_loc','main'), tab:'count', filter:'all', veh:'all', cat:'all', listLimit:150,
+  loc:LS.get('pc_loc','main'), tab:'count', filter:'all', veh:'all', cat:'all', zf:'all', listArr:[], listLimit:150,
   nomChunks:new Map(), saving:0, err:null, slow:false
 };
 const locName=l=>(S.meta.locs&&S.meta.locs[l])||(l==='main'?'Основной склад':'Цех');
@@ -575,7 +621,8 @@ window.addEventListener('online',flush);
 function addEntry(key,base,l,q){
   const cur=getCount(key);
   const doc=cur?JSON.parse(JSON.stringify(cur)):{art:base.art,name:base.name,unit:base.unit||'шт',mfr:base.inNom?'':(base.mfr||''),price:base.inNom?null:(base.price??null),isNew:!base.inNom,log:[]};
-  const e={id:uid(),l,q,s:'',t:Date.now()};
+  const zn=zoneById(curZone),zz=zn&&zn.loc===l?zn:null;
+  const e={id:uid(),l,q,s:zz?zz.name:'',t:Date.now()};if(zz)e.z=zz.id;
   doc.log.push(e);doc.upd=e.t;writeCount(key,doc);return e;
 }
 function removeEntry(key,id){
@@ -704,6 +751,13 @@ function renderList(){
   $('fVeh').innerHTML=[['all','Вся техника'],...VEH.map(v=>[v,v])].map(([k,l])=>`<button data-veh="${k}" aria-pressed="${S.veh===k}">${l} <span class="muted">${k==='all'?Object.values(vc).reduce((a,b)=>a+b,0):(vc[k]||0)}</span></button>`).join('');
   $('fCat').innerHTML=[['all','Все категории'],...CAT_NAMES.filter(c=>cc[c]).map(c=>[c,c])].map(([k,l])=>`<button data-cat="${esc(k)}" aria-pressed="${S.cat===k}">${esc(l)} <span class="muted">${k==='all'?arr.length:cc[k]}</span></button>`).join('');
   if(S.cat!=='all')arr=arr.filter(it=>it.cat===S.cat);
+  // полка
+  const zs=['main','shop'].flatMap(l=>zonesOf(l));
+  if(zs.length){const zc={};for(const it of arr){const seen=new Set(it.log.map(e=>e.z||''));for(const z of seen)zc[z]=(zc[z]||0)+1}
+    $('fZone').innerHTML=[['all','Все полки'],...zs.filter(z=>zc[z.id]).map(z=>[z.id,z.name]),...(zc['']?[['','Без полки']]:[])].map(([k,l])=>`<button data-zf="${esc(k)}" aria-pressed="${S.zf===k}">${esc(l)} <span class="muted">${k==='all'?arr.length:zc[k]}</span></button>`).join('');
+    if(S.zf!=='all')arr=arr.filter(it=>it.log.some(e=>(e.z||'')===S.zf));
+  }else $('fZone').innerHTML='';
+  S.listArr=arr;$('printListN').textContent=arr.length;
   const q=$('lq').value.trim();
   if(q){const keys=new Set(search(q,100000).map(i=>i.key));arr=arr.filter(i=>keys.has(i.key))}
   arr.sort((a,b)=>String(a.art).localeCompare(String(b.art),'ru'));
@@ -757,6 +811,7 @@ function renderTot(){
     <div class="kpi"><div class="l">Недостача против 1С</div><div class="v num" style="color:var(--bad)">${money(T.shortS)}</div><div class="d">меньше, чем по 1С</div></div>
     <div class="kpi"><div class="l">Излишки против 1С</div><div class="v num" style="color:var(--warn)">${money(T.overS)}</div><div class="d">${T.diffN} поз. с расхождением</div></div>
   </div><div class="small muted">Пока подсчёт не закончен, недостача будет большой — непосчитанные позиции считаются как ноль.</div>`:''}
+  ${zoneTable()}
   ${catTable()}
   <div class="card stack">
     <h2>Документ для 1С</h2>
@@ -790,12 +845,13 @@ function renderData(){
   $('nomInfo').innerHTML=S.nom.length?`Загружено <b>${S.nom.length}</b> позиций${S.meta.importedAt?` · ${dday(S.meta.importedAt)} ${hhmm(S.meta.importedAt)}`:''}${S.meta.src?` · <span class="mono">${esc(S.meta.src)}</span>`:''}. Новая загрузка заменит список, записи подсчёта останутся.`:'Список ещё не загружен.';
   if(document.activeElement!==$('nmMain'))$('nmMain').value=locName('main');
   if(document.activeElement!==$('nmShop'))$('nmShop').value=locName('shop');
-  $('tryBox').hidden=S.mode==='demo';renderCloud();
+  $('tryBox').hidden=S.mode==='demo';renderCloud();renderZonesCard();
+  const lf=$('lblFmt');if(!lf.options.length)lf.innerHTML=LBL_FMTS.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');lf.value=lblFmt().id;
   $('bkRestore').hidden=S.mode!=='local';
   $('bkInfo').textContent=S.mode==='local'?'Данные хранятся только в этом телефоне. Сохраняйте копию в конце каждого дня подсчёта — в «Файлы» или себе в мессенджер.':'Все записи и номенклатура одним файлом — на всякий случай.';
 }
 function refresh(){
-  renderRooms();updConn();
+  renderRooms();updConn();renderZoneBar();
   if(S.tab==='count'){renderResults();renderRecent()}
   else if(S.tab==='list')renderList();
   else if(S.tab==='tot')renderTot();
@@ -826,10 +882,12 @@ function openItem(key){
       <div class="field"><label for="shCat">Категория</label><select class="in" id="shCat">${CAT_NAMES.map(c=>`<option ${c===it.cat?'selected':''}>${c}</option>`).join('')}</select></div>
       <div class="field"><label for="shVeh">Техника</label><select class="in" id="shVeh">${VEH.map(c=>`<option ${c===it.veh?'selected':''}>${c}</option>`).join('')}</select></div>
     </div>
+    <div class="btns"><button class="btn" id="lblOne" type="button">Печать наклейки</button></div>
     <div><div class="sec"><h3>Записи по позиции</h3></div><div class="list log" id="shLog" style="margin-top:6px"></div></div>`;
   $('ov').hidden=false;
   $('shX').onclick=closeSheet;
   mfrPicker('shMfrs','shMfr');
+  $('lblOne').onclick=()=>{savePriceUnit();printItemLabels([getItem(key)||it])};
   const qv=$('qv');
   const val=()=>{const n=parseNum(qv.value);return n==null?0:n};
   $('qm').onclick=()=>{qv.value=fmtIn(Math.max(0,val()-1));updBtns()};
@@ -877,6 +935,8 @@ function renderSheetInfo(){
 }
 function closeSheet(ok){
   $('ov').hidden=true;sheetKey=null;
+  // после «Добавить» по скану — камера открывается снова, можно сразу сканировать следующую
+  const loop=scanLoop;scanLoop=false;if(ok===true&&loop){setTimeout(openScanner,200);return}
   if(ok===true&&S.tab==='count'){$('q').value='';renderResults();renderRecent();$('q').focus()}
 }
 function openNew(art){
@@ -1003,9 +1063,9 @@ async function exportXlsx(){
     all.push([it.art,it.name,it.mfr||'',it.cat,it.veh,it.unit,m,s,t,it.stock??'',d,it.price??'',Math.round(t*pr*100)/100,d===''?'':Math.round(d*pr*100)/100,it.inNom?'':'да'])}
   const wsA=XLSX.utils.aoa_to_sheet(all);wsA['!cols']=[{wch:18},{wch:40},{wch:14},{wch:16},{wch:10},{wch:5},{wch:10},{wch:10},{wch:10},{wch:9},{wch:9},{wch:10},{wch:12},{wch:13},{wch:7}];
   XLSX.utils.book_append_sheet(wb,wsA,'Сверка с 1С');
-  const lg=[['Дата','Время','Помещение','Артикул','Наименование','Производитель','Кол-во']];
+  const lg=[['Дата','Время','Помещение','Полка','Артикул','Наименование','Производитель','Кол-во']];
   const ents=[];for(const it of items)for(const e of it.log)ents.push([e,it]);ents.sort((a,b)=>a[0].t-b[0].t);
-  for(const [e,it] of ents)lg.push([new Date(e.t).toLocaleDateString('ru-RU'),hhmm(e.t),locName(e.l),it.art,it.name,it.mfr||'',e.q]);
+  for(const [e,it] of ents)lg.push([new Date(e.t).toLocaleDateString('ru-RU'),hhmm(e.t),locName(e.l),e.s||'',it.art,it.name,it.mfr||'',e.q]);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(lg),'Журнал');
   const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
   const fn=`Для 1С — инвентаризация ${today()}.xlsx`;
@@ -1064,6 +1124,7 @@ async function mergeBackup(B){
     if(S.mode==='db'){try{for(const [id,c] of S.nomChunks)await S.db.doc('nom/'+id).set(c);await S.db.doc('meta/main').set(S.meta)}catch(_){}}
   }
   if(B.meta&&B.meta.locs&&(B.meta.locsAt||0)>(S.meta.locsAt||0))S.meta={...S.meta,locs:B.meta.locs,locsAt:B.meta.locsAt};
+  if(B.meta&&B.meta.zones&&(B.meta.zonesAt||0)>(S.meta.zonesAt||0))S.meta={...S.meta,zones:B.meta.zones,zonesAt:B.meta.zonesAt};
   S.meta={...S.meta,wipedAt:wiped||undefined};
   const inc=new Map(B.counts||[]);const keys=new Set([...inc.keys(),...S.counts.keys(),...S.pending.keys()]);
   let added=0,changed=0;
@@ -1252,6 +1313,163 @@ $('demoGo').onclick=()=>{
 };
 $('demoExit').onclick=()=>{const r=S._real;if(!r)return;Object.assign(S,r);S._real=null;rebuildNom();setTab('count')};
 
+/* ======================================================================
+   ПОЛКИ (адресное хранение)
+   Полка = {id, name, loc}. Список в S.meta.zones (синхронизируется облаком).
+   Запись подсчёта помнит полку: e.z (id) и e.s (название для показа).
+   ====================================================================== */
+const zonesOf=l=>(S.meta.zones||[]).filter(z=>z.loc===l&&!z.del);
+const zoneById=id=>(S.meta.zones||[]).find(z=>z.id===id&&!z.del);
+let curZone=LS.get('pc_zone',null);
+const activeZone=()=>{const z=zoneById(curZone);return z&&z.loc===S.loc?z:null};
+function setZone(id){curZone=id;LS.set('pc_zone',id);const z=zoneById(id);if(z&&z.loc!==S.loc){S.loc=z.loc;LS.set('pc_loc',z.loc)}refresh()}
+function saveZones(list){S.meta={...S.meta,zones:list,zonesAt:Date.now()};if(S.mode==='db')S.db.doc('meta/main').set(S.meta).catch(()=>{});saveLocal();refresh()}
+function addZone(name,loc){name=String(name||'').trim();if(!name)return null;
+  const ex=zonesOf(loc).find(z=>z.name.toLowerCase()===name.toLowerCase());if(ex)return ex;
+  const z={id:Math.random().toString(36).slice(2,8),name,loc};saveZones([...(S.meta.zones||[]),z]);return z}
+function zoneStats(){const m=new Map();
+  for(const it of allItems())for(const e of it.log){const k=e.z||'';let r=m.get(k);if(!r)m.set(k,r={keys:new Set(),q:0,s:0,last:0});r.keys.add(it.key);r.q+=e.q;r.s+=e.q*(it.price||0);r.last=Math.max(r.last,e.t)}
+  return m}
+function renderZoneBar(){
+  const z=activeZone(),b=$('zoneBtn');b.classList.toggle('on',!!z);
+  $('zoneName').textContent=z?z.name:(zonesOf(S.loc).length?'не выбрана':'без полок');
+  if(z){const r=zoneStats().get(z.id);$('zoneSum').textContent=r?`${r.keys.size} поз · ${fmtN(r.q)} шт`:'пусто'}else $('zoneSum').textContent='';
+}
+function openZones(){
+  sheetKey=null;const st=zoneStats(),list=zonesOf(S.loc),cur=activeZone();
+  $('sheet').innerHTML=`<div class="trow"><h2 style="margin:0">Полка · ${esc(locName(S.loc))}</h2><button class="sh-close" id="shX" aria-label="Закрыть">×</button></div>
+   <div class="small muted">Выберите полку, на которой считаете, или отсканируйте её наклейку. Записи будут помечены этой полкой.</div>
+   <div class="list">${list.map(z=>{const r=st.get(z.id);return `<button class="row" data-zone="${z.id}" ${cur&&cur.id===z.id?'style="background:var(--accent-soft)"':''}><span class="art" style="font-family:var(--f-body)">${esc(z.name)}</span><span class="q">${r?`<b>${r.keys.size}</b> поз`:'<span class="muted">не обойдена</span>'}</span><span class="nm">${r?`${fmtN(r.q)} шт · ${dday(r.last)} ${hhmm(r.last)}`:'ещё не считали'}</span></button>`}).join('')}
+   <button class="row" data-zone=""><span class="art" style="font-family:var(--f-body);color:var(--muted)">Без полки</span><span class="nm">записи не будут привязаны к полке</span></button></div>
+   <div class="map"><input class="in" id="zQuick" placeholder="Новая полка, например Стеллаж 3"><button class="btn" id="zQuickGo">Добавить и выбрать</button></div>`;
+  $('ov').hidden=false;$('shX').onclick=closeSheet;
+  $('sheet').querySelectorAll('[data-zone]').forEach(b=>b.onclick=()=>{setZone(b.dataset.zone||null);closeSheet();toast(b.dataset.zone?'Полка: '+zoneById(b.dataset.zone).name:'Без полки')});
+  const go=()=>{const z=addZone($('zQuick').value,S.loc);if(!z){toast('Впишите название');return}setZone(z.id);closeSheet();toast('Полка: '+z.name)};
+  $('zQuickGo').onclick=go;$('zQuick').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go()}};
+}
+function renderZonesCard(){
+  if(!$('zonesList'))return;const st=zoneStats();$('zLocName').textContent=locName(S.loc);
+  const all=['main','shop'].map(l=>[l,zonesOf(l)]).filter(([,z])=>z.length);
+  $('zonesList').innerHTML=all.length?all.map(([l,zs])=>`<div class="sec"><h3>${esc(locName(l))} · ${zs.length}</h3></div><div class="list" style="margin-top:6px">${zs.map(z=>{const r=st.get(z.id);return `<div class="row" style="grid-template-columns:1fr auto auto;align-items:center"><span>${esc(z.name)}<br><span class="small muted">${r?`${r.keys.size} поз · ${fmtN(r.q)} шт`:'не обойдена'}</span></span><button class="undo" data-zlbl="${z.id}">Наклейка</button><button class="undo" data-zdel="${z.id}">Удалить</button></div>`}).join('')}</div>`).join(''):'<div class="small muted">Полок пока нет.</div>';
+  $('zonesList').querySelectorAll('[data-zdel]').forEach(b=>b.onclick=()=>{const id=b.dataset.zdel;saveZones((S.meta.zones||[]).map(z=>z.id===id?{...z,del:true}:z));if(curZone===id)setZone(null);toast('Полка удалена (записи остались)')});
+  $('zonesList').querySelectorAll('[data-zlbl]').forEach(b=>b.onclick=()=>printZoneLabels([zoneById(b.dataset.zlbl)]));
+}
+// итоги по полкам: что обошли, что нет
+function zoneTable(){
+  const zs=['main','shop'].flatMap(l=>zonesOf(l));if(!zs.length)return '';
+  const st=zoneStats(),done=zs.filter(z=>st.has(z.id)).length;
+  const rows=['main','shop'].map(l=>{const list=zonesOf(l);if(!list.length)return '';
+    return `<tr class="grp"><td colspan="4">${esc(locName(l))}</td></tr>`+list.map(z=>{const r=st.get(z.id);
+      return r?`<tr><td>${esc(z.name)}</td><td class="n">${r.keys.size}</td><td class="n">${fmtN(r.q)}</td><td class="n">${fmtN(Math.round(r.s))}</td></tr>`:`<tr><td>${esc(z.name)}</td><td colspan="3" class="n"><span class="warn">не обойдена</span></td></tr>`}).join('')}).join('');
+  const free=st.get('');
+  return `<div class="card stack" style="padding:0;overflow:hidden"><div style="padding:14px 14px 0"><div class="trow"><h2>По полкам</h2><span class="mono">${done} из ${zs.length}</span></div><div class="bar"><i style="width:${Math.round(done/zs.length*100)}%"></i></div></div>
+  <div class="tbl"><table class="dt" style="border:0;border-radius:0"><thead><tr><th>Полка</th><th class="n">Поз.</th><th class="n">Шт</th><th class="n">Сумма, ₽</th></tr></thead><tbody>${rows}
+  ${free?`<tr><td class="muted">Без полки</td><td class="n">${free.keys.size}</td><td class="n">${fmtN(free.q)}</td><td class="n">${fmtN(Math.round(free.s))}</td></tr>`:''}</tbody></table></div></div>`;
+}
+
+/* ======================================================================
+   ШТРИХКОД Code128 (набор B) — рисуем сами, без библиотек.
+   На наклейке позиции — артикул; если его нет — «#ключ»; полка — «Z:id».
+   ====================================================================== */
+const C128='212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+function code128Svg(text){
+  const vals=[104];for(const ch of text){const c=ch.charCodeAt(0);if(c<32||c>126)continue;vals.push(c-32)}
+  let sum=104;for(let i=1;i<vals.length;i++)sum+=vals[i]*i;vals.push(sum%103,106);
+  let x=10,rects='';
+  for(const v of vals){const p=C128[v];for(let i=0;i<p.length;i++){const w=+p[i];if(i%2===0)rects+=`<rect x="${x}" y="0" width="${w}" height="1"/>`;x+=w}}
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x+10} 1" preserveAspectRatio="none">${rects}</svg>`;
+}
+function labelCode(it){let o='';for(const ch of String(it.art||'').toUpperCase()){const c=CYR[ch]??ch;if(/[\x20-\x7E]/.test(c))o+=c}
+  o=o.trim();return o&&o.length<=24?o:'#'+it.key}
+
+/* ---------- печать наклеек ---------- */
+const LBL_FMTS=[
+  {id:'a4-70x37',name:'А4: наклейки 70×37 мм — 24 шт на листе',cols:3,rows:8,w:70,h:37.125},
+  {id:'a4-70x42',name:'А4: наклейки 70×42,4 мм — 21 шт на листе',cols:3,rows:7,w:70,h:42.4},
+  {id:'r-58x40',name:'Принтер этикеток: 58×40 мм',roll:true,w:58,h:40},
+  {id:'r-40x30',name:'Принтер этикеток: 40×30 мм',roll:true,w:40,h:30}];
+const lblFmt=()=>LBL_FMTS.find(f=>f.id===LS.get('pc_lbl','a4-70x37'))||LBL_FMTS[0];
+function printLabels(labels){
+  if(!labels.length){toast('Нечего печатать');return}
+  const f=lblFmt(),small=f.h<35;
+  const cell=l=>`<div class="l"><div class="t">${esc(l.title)}</div><div class="s">${esc(l.sub||'')}</div>${l.sub2?`<div class="s2">${esc(l.sub2)}</div>`:''}<div class="b">${code128Svg(l.code)}</div><div class="c">${esc(l.code)}</div></div>`;
+  let pages='';
+  if(f.roll)pages=labels.map(l=>`<div class="pg">${cell(l)}</div>`).join('');
+  else{const per=f.cols*f.rows;for(let i=0;i<labels.length;i+=per)pages+=`<div class="pg grid">${labels.slice(i,i+per).map(cell).join('')}</div>`}
+  const css=`@page{size:${f.roll?`${f.w}mm ${f.h}mm`:'A4'};margin:0}*{box-sizing:border-box;margin:0}
+   body{font-family:Arial,Helvetica,sans-serif;color:#000}
+   .pg{width:${f.roll?f.w+'mm':'210mm'};height:${f.roll?f.h+'mm':'297mm'};page-break-after:always;overflow:hidden}
+   .grid{display:grid;grid-template-columns:repeat(${f.cols||1},${f.w}mm);grid-auto-rows:${f.h}mm}
+   .l{width:${f.w}mm;height:${f.h}mm;padding:${small?'1.6mm 2mm':'2.5mm 3mm'};display:flex;flex-direction:column;overflow:hidden}
+   .t{font:700 ${small?'10pt':'13pt'}/1.1 "Consolas","Courier New",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+   .s{font-size:${small?'6.5pt':'7.5pt'};line-height:1.2;max-height:2.4em;overflow:hidden;margin-top:.6mm}
+   .s2{font-size:${small?'6pt':'7pt'};color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+   .b{flex:1;min-height:6mm;margin-top:1mm}.b svg{width:100%;height:100%;display:block}
+   .c{font:${small?'6pt':'7pt'} "Consolas",monospace;text-align:center;letter-spacing:.06em;margin-top:.3mm}`;
+  const doc=`<!doctype html><html><head><meta charset="utf-8"><title>Наклейки</title><style>${css}</style></head><body>${pages}</body></html>`;
+  const fr=$('printFrame');fr.srcdoc=doc;
+  fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){const w=window.open('','_blank');if(w){w.document.write(doc);w.document.close();w.focus();w.print()}else toast('Не удалось открыть печать')}};
+}
+const itemLabel=it=>({title:it.art||it.name,sub:it.pname||it.name,sub2:[it.mfr,(it.log.find(e=>e.s)||{}).s].filter(Boolean).join(' · '),code:labelCode(it)});
+const printItemLabels=items=>printLabels(items.slice(0,600).map(itemLabel));
+function printZoneLabels(zs){printLabels(zs.filter(Boolean).map(z=>({title:z.name,sub:locName(z.loc),sub2:'Полка — отсканируйте перед подсчётом',code:'Z:'+z.id})))}
+
+/* ======================================================================
+   СКАНЕР: камера iPhone/ПК (модуль zxing-wasm лежит рядом, работает офлайн)
+   и USB-сканер (он «печатает» код и жмёт Enter — ловим это в поиске).
+   ====================================================================== */
+let scanStream=null,scanTimer=null,scanBusy=false,scanLast='',scanLastT=0,scanLoop=false,audioCtx=null,zxReady=null;
+function beep(ok=true){try{if(!audioCtx)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=ok?1760:440;g.gain.value=.12;o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+(ok?.07:.18))}catch(e){}}
+function loadZX(){
+  if(zxReady)return zxReady;
+  zxReady=new Promise((res,rej)=>{if(window.ZXingWASM)return res();const s=document.createElement('script');s.src='zxing-reader.js';s.onload=res;s.onerror=()=>rej(new Error('нет модуля сканера'));document.head.appendChild(s)})
+    .then(()=>ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?new URL('zxing_reader.wasm',location.href).href:pre+p},fireImmediately:true}));
+  zxReady.catch(()=>{zxReady=null});return zxReady;
+}
+async function openScanner(){
+  try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume&&audioCtx.resume()}catch(e){}
+  const z=activeZone();$('scanZone').textContent=z?'Полка: '+z.name:'';$('scanMsg').textContent='Наведите на штрихкод';
+  $('scan').hidden=false;
+  try{
+    scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    const v=$('scanVid');v.srcObject=scanStream;await v.play();
+  }catch(e){$('scanMsg').textContent='Нет доступа к камере. Разрешите камеру для этой программы в настройках.';return}
+  try{await loadZX()}catch(e){$('scanMsg').textContent='Модуль сканера не загрузился. Откройте программу один раз с интернетом.';return}
+  const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+  clearInterval(scanTimer);
+  scanTimer=setInterval(async()=>{
+    const v=$('scanVid');if(scanBusy||!v.videoWidth||$('scan').hidden)return;scanBusy=true;
+    try{ // берём середину кадра — там рамка; так быстрее и точнее
+      const w=v.videoWidth,h=v.videoHeight,cw=Math.round(w*.86),ch=Math.round(h*.5);
+      cv.width=cw;cv.height=ch;cx.drawImage(v,(w-cw)/2,(h-ch)/2,cw,ch,0,0,cw,ch);
+      const res=await ZXingWASM.readBarcodes(cx.getImageData(0,0,cw,ch),{tryHarder:true,maxNumberOfSymbols:1});
+      const r=res&&res.find(x=>x.isValid&&x.text);
+      if(r){const now=Date.now();if(r.text!==scanLast||now-scanLastT>2500){scanLast=r.text;scanLastT=now;handleCode(r.text,'cam')}}
+    }catch(e){}finally{scanBusy=false}
+  },140);
+}
+function closeScanner(){clearInterval(scanTimer);scanTimer=null;if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}$('scan').hidden=true}
+// USB-сканер при русской раскладке «печатает» кириллицей: ЯЖ → Z:, № → #, ПЕ17 → GT17
+const RU_EN=(()=>{const m={},ru='йцукенгшщзхъфывапролджэячсмитьбюё',en="qwertyuiop[]asdfghjkl;'zxcvbnm,.`",RU='ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ',EN='QWERTYUIOP{}ASDFGHJKL:"ZXCVBNM<>~';
+  for(let i=0;i<ru.length;i++){m[ru[i]]=en[i];m[RU[i]]=EN[i]}m['№']='#';return m})();
+const fromRu=s=>[...String(s)].map(c=>RU_EN[c]??c).join('');
+const hasRu=s=>/[А-Яа-яЁё№]/.test(s);
+// что делать с прочитанным кодом (камера, USB-сканер или ввод вручную)
+function handleCode(raw,src){
+  let t=String(raw||'').trim();if(!t)return;
+  if(hasRu(t)){const a=fromRu(t);if(/^(Z:|#)/i.test(a))t=a;else if(!allItems().some(i=>normArt(i.art)===normArt(t))&&allItems().some(i=>normArt(i.art)===normArt(a)))t=a}
+  if(/^Z:/i.test(t)){const z=zoneById(t.slice(2));
+    if(z){setZone(z.id);beep();toast('Полка: '+z.name);$('scanZone').textContent='Полка: '+z.name;if(src==='cam')$('scanMsg').textContent='Теперь сканируйте товар'}
+    else{beep(false);toast('Такой полки нет — заведите её в «Данных»')}
+    if(src!=='cam'){$('q').value='';renderResults()}return}
+  let it=t[0]==='#'?getItem(t.slice(1)):null;
+  if(!it){const n=normArt(t),m=allItems().filter(i=>normArt(i.art)===n);
+    if(m.length===1)it=m[0];
+    else if(m.length>1){beep();closeScanner();if(S.tab!=='count')setTab('count');$('q').value=t;renderResults();toast('Несколько производителей — выберите');return}}
+  if(it){beep();if(src==='cam'){closeScanner();scanLoop=true}if(S.tab!=='count')setTab('count');openItem(it.key);return}
+  beep(false);closeScanner();if(S.tab!=='count')setTab('count');$('q').value=t;renderResults();toast('Нет в списке — можно добавить новую позицию');
+}
+
 /* ---------- events ---------- */
 function setTab(t){
   S.tab=t;document.querySelectorAll('nav.tabs button').forEach(b=>b.toggleAttribute('aria-current',false));
@@ -1263,7 +1481,9 @@ document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>setTab(b.d
 $('roomMain').onclick=()=>{S.loc='main';LS.set('pc_loc','main');refresh();if(sheetKey)updBtns()};
 $('roomShop').onclick=()=>{S.loc='shop';LS.set('pc_loc','shop');refresh();if(sheetKey)updBtns()};
 let qT;$('q').addEventListener('input',()=>{clearTimeout(qT);qT=setTimeout(renderResults,90)});
-$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const r=search($('q').value,2);if(r.length===1||(r.length&&artVariants($('q').value).includes(normArt(r[0].art))))openItem(r[0].key);else if(!r.length&&$('q').value.trim())openNew($('q').value.trim())}});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();
+  const v=$('q').value.trim(),va=hasRu(v)?fromRu(v):v;if(/^(Z:|#)/i.test(va)){handleCode(va,'kbd');if(/^Z:/i.test(va))$('q').value='';return}
+  const r=search($('q').value,2);if(r.length===1||(r.length&&artVariants($('q').value).includes(normArt(r[0].art))))openItem(r[0].key);else if(!r.length&&$('q').value.trim())openNew($('q').value.trim())}});
 $('qClear').onclick=()=>{$('q').value='';renderResults();renderRecent();$('q').focus()};
 let lT;$('lq').addEventListener('input',()=>{clearTimeout(lT);lT=setTimeout(()=>{S.listLimit=150;renderList()},120)});
 $('filters').addEventListener('click',e=>{const b=e.target.closest('button[data-f]');if(!b)return;S.filter=b.dataset.f;S.listLimit=150;renderList()});
@@ -1275,7 +1495,24 @@ document.addEventListener('click',e=>{
   const r=e.target.closest('button.row[data-key],tr[data-key]');if(r)openItem(r.dataset.key);
 });
 let rzT,wasWide=wide();addEventListener('resize',()=>{clearTimeout(rzT);rzT=setTimeout(()=>{if(wide()!==wasWide){wasWide=wide();if(S.tab==='list')renderList()}},150)});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ov').hidden)closeSheet()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(!$('scan').hidden){closeScanner();return}if(!$('ov').hidden)closeSheet();return}
+  // USB-сканер или набор с клавиатуры, когда никакое поле не выбрано: сразу в поиск
+  if(!$('ov').hidden||!$('scan').hidden||e.ctrlKey||e.metaKey||e.altKey||e.key.length!==1)return;
+  const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+  e.preventDefault();if(S.tab!=='count')setTab('count');const q=$('q');
+  if(e.key!=='/'){q.value+=e.key;q.dispatchEvent(new Event('input'))}q.focus();
+});
+$('zoneBtn').onclick=openZones;
+$('camBtn').onclick=openScanner;
+$('scanX').onclick=()=>{scanLoop=false;closeScanner()};
+$('scanType').onclick=()=>{scanLoop=false;closeScanner();setTab('count');$('q').focus()};
+$('zAdd').onclick=()=>{const z=addZone($('zNew').value,S.loc);if(!z){toast('Впишите название полки');return}$('zNew').value='';toast('Полка добавлена: '+z.name)};
+$('zNew').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('zAdd').click()}};
+$('zPrint').onclick=()=>{const zs=['main','shop'].flatMap(l=>zonesOf(l));if(!zs.length){toast('Сначала добавьте полки');return}printZoneLabels(zs)};
+$('lblFmt').onchange=e=>{LS.set('pc_lbl',e.target.value);toast('Формат: '+lblFmt().name)};
+$('printList').onclick=()=>{const a=S.listArr||[];if(!a.length){toast('Список пуст');return}if(a.length>600)toast('Напечатаю первые 600');printItemLabels(a)};
+$('fZone').addEventListener('click',e=>{const b=e.target.closest('button[data-zf]');if(!b)return;S.zf=b.dataset.zf;S.listLimit=150;renderList()});
 // экран не гаснет во время подсчёта
 let wl=null;async function wake(){try{if(navigator.wakeLock&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}}catch(e){}}
 document.addEventListener('pointerdown',wake,{once:false,passive:true});
@@ -1313,6 +1550,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261207-1714 -->
+<!-- build 20261207-2250 -->
 </body>
 </html>
