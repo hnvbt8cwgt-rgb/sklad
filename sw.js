@@ -1,8 +1,9 @@
 // Офлайн-работа: всё нужное хранится в телефоне. Страница открывается из кэша сразу,
 // а при появлении интернета тихо подтягивает новую версию.
-const CACHE = 'sklad-20261207-1714';
+const CACHE = 'sklad-20261207-2250';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './icon-32.png', './icon-180.png', './icon-192.png', './icon-512.png',
+  './zxing-reader.js', './zxing_reader.wasm',
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ];
 self.addEventListener('install', e => {
