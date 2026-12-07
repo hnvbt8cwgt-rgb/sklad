@@ -1,6 +1,6 @@
 // Офлайн-работа: всё нужное хранится в телефоне. Страница открывается из кэша сразу,
 // а при появлении интернета тихо подтягивает новую версию.
-const CACHE = 'sklad-20261207-1318';
+const CACHE = 'sklad-20261207-1323';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
@@ -16,6 +16,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  if (new URL(req.url).hostname === 'api.github.com') return; // облако — всегда напрямую, без кэша
   const isPage = req.mode === 'navigate';
   const key = isPage ? './index.html' : req;
   e.respondWith(caches.open(CACHE).then(async c => {
