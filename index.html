@@ -148,6 +148,12 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
   nav.tabs{left:50%;right:auto;transform:translateX(-50%);width:520px;bottom:12px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
   .toast{bottom:calc(var(--tabh) + 30px)}
 }
+.kinds{display:flex;flex-wrap:wrap;gap:6px}
+.kinds button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 11px;font-size:14px;min-height:38px}
+.kinds button.g{border-color:var(--accent);color:var(--accent);font-weight:600}
+.kinds button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.kinds button.more{color:var(--muted);border-style:dashed}
+.filters.sub button{font-size:12px;padding:5px 10px;min-height:32px}
 .dt{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:13px}
 .dt th{position:sticky;top:0;background:var(--sunk);font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 .dt td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
@@ -191,6 +197,8 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
   <section class="panel stack" id="p-list" hidden>
     <input class="in" id="lq" type="search" placeholder="Найти в списке" autocomplete="off" aria-label="Найти в списке">
     <div class="filters" id="filters"></div>
+    <div class="filters sub" id="fVeh"></div>
+    <div class="filters sub" id="fCat"></div>
     <div id="listBox"></div>
   </section>
 
@@ -281,6 +289,102 @@ function fnv(str,seed){let h=seed>>>0;for(let i=0;i<str.length;i++){h^=str.charC
 // ключ позиции: артикул (+ производитель, если указан — одинаковые артикулы у разных фирм не сливаются)
 const normMfr=s=>String(s??'').toUpperCase().replace(/[\s\-.,"«»']/g,'');
 function keyOf(art,name,mfr){let b=normArt(art)||('N'+String(name??'').toLowerCase().replace(/\s+/g,' ').trim());const m=normMfr(mfr);if(m)b+='|'+m;return 'k'+fnv(b,2166136261)+fnv(b,3332663)}
+/* ---------- генератор наименований: вид детали по началу артикула ---------- */
+// [вид — первое слово(а) наименования, наименование для печати (без артикула), как узнать в старых названиях]
+const KINDS=[
+ ['Картридж','Картридж турбокомпрессора',/^ка?р?тридж/],
+ ['Ремкомплект вестгейта','Ремкомплект вестгейта турбокомпрессора',/^ремкомплект (вестгейт|wastegate|клапан)/],
+ ['Ремкомплект','Ремкомплект турбокомпрессора',/^ремкомплект|^рем\.? ?к-?т/],
+ ['Комплект прокладок','Комплект прокладок турбокомпрессора',/^(компл?е?кт прокладок|прокладки)/],
+ ['Прокладка выпускного коллектора','Прокладка выпускного коллектора',/^прокладка,? (выпускн|коллектор|выпуск)/],
+ ['Прокладка','Прокладка',/^прокладка/],
+ ['Моторчик актуатора','Моторчик электронного актуатора',/^мотор/],
+ ['Актуатор','Актуатор турбокомпрессора',/^(электронный |пневмо)?актуатор|^проставка актуатор/],
+ ['Корзина геометрии','Корзина геометрии турбокомпрессора',/^(корзина|корона)/],
+ ['Геометрия','Геометрия турбокомпрессора',/^геометри/],
+ ['Корпус турбины','Корпус турбины',/^(корпус турбин|горячая (улитк|часть)|улитка горяч)/],
+ ['Корпус компрессора','Корпус компрессора',/^(корпус компрессор|холодная (улитка|часть)|улитка холодн)/],
+ ['Корпус подшипников','Корпус подшипников (средняя часть)',/^(корпус подшипник|средняя часть|корпус)/],
+ ['Задняя пластина','Задняя пластина турбокомпрессора',/^задняя пластин/],
+ ['Вал','Вал ротора турбокомпрессора',/^(вал|ротор)/],
+ ['Колесо компрессора','Колесо компрессора',/^колесо компр/],
+ ['Колесо турбины','Колесо турбины',/^колесо/],
+ ['Клапан Wastegate','Клапан Wastegate',/^клапан (wastegate|вестгейт|весгейт)/],
+ ['Клапан электромагнитный','Клапан электромагнитный',/^(электромагнитный клапан|клапан (электромагнит|n ?75|№ ?75))/],
+ ['Клапан','Клапан',/^(пневматический )?клапан/],
+ ['Турбокомпрессор','Турбокомпрессор',/^(турбокомпрессор|турбина)/],
+ ['Сектор','Сектор',/^сектор/],
+ ['Скоба актуатора','Скоба актуатора',/^скоба/],
+ ['Подшипник','Подшипник',/^подшипник/],
+ ['Кольцо уплотнительное','Кольцо уплотнительное',/^(кольцо уплотн|уплотнительное кольцо)/],
+ ['Кольцо стопорное','Кольцо стопорное',/^(кольцо стопор|стопор)/],
+ ['Болт','Болт',/^болт/],['Гайка','Гайка',/^гайка/],['Шпилька','Шпилька',/^шпильк/],['Винт','Винт',/^винт/],['Шайба','Шайба',/^шайб/],['Хомут','Хомут',/^хомут/],
+ ['Фильтр масляный','Фильтр масляный',/^(фильтр масл|масляный фильтр|mann)/],
+ ['Фильтр воздушный','Фильтр воздушный',/^(фильтр возд|воздушный фильтр)/],
+ ['Фильтр топливный','Фильтр топливный',/^(фильтр топл|топливный фильтр)/],
+ ['Масло моторное','Масло моторное',/^масло/],
+ ['Фильтр','Фильтр',/^фильтр/],
+ ['Шланг','Шланг',/^шланг/],['Патрубок','Патрубок',/^патрубок/],['Датчик','Датчик',/^датчик/],['Интеркулер','Интеркулер',/^интеркулер/]
+];
+const KIND_BY=new Map(KINDS.map(k=>[k[0],k]));
+function kindOf(name){const s=String(name||'').toLowerCase().replace(/\s+/g,' ').trim();for(const k of KINDS)if(k[2].test(s))return k[0];return null}
+// артикул из наименования, если поле «Артикул» пустое: «Картридж GT17-095» → GT17-095
+function artFromName(name){const m=String(name||'').match(/(?:^|\s)([A-Za-z0-9][A-Za-z0-9\-.\/]*\d[A-Za-z0-9\-.\/]*)/g);if(!m)return '';for(let t of m){t=t.trim();if(t.length>=4&&!/^\d{1,3}$/.test(t))return t}return ''}
+// ключи «похожести» артикула: от точного к общему (MCT0426SL → MCT04, MCT; 1000-010-017 → 1000, 10)
+function artKeys(art){const n=normArt(art);if(!n)return[];const L=n.match(/^[A-Z]+/);
+  if(L){const l=L[0],rest=n.slice(l.length);return [l+rest.slice(0,2),l]}
+  return [n.slice(0,4),n.slice(0,2)]}
+// статистика из твоей базы 1С (только счётчики «начало артикула → вид», без названий и цен)
+// собрано 07.12.2026 из «Дубли номенклатуры.xlsx» (1351 товар); число вида = номер в списке KINDS — порядок KINDS не менять, новые виды добавлять в конец
+const SEED_KINDS={"by":{"10":[[0,50]],"11":[[5,2],[24,2]],"13":[[13,2]],"14":[[4,3]],"15":[[5,3]],"16":[[31,2],[4,2]],"17":[[5,4]],"20":[[3,9],[5,5],[7,3]],"21":[[10,5]],"28":[[5,15],[4,5]],"30":[[9,2]],"50":[[2,3]],"52":[[4,3]],"53":[[5,2]],"66":[[5,2]],"70":[[18,7],[19,2]],"71":[[4,3],[5,2]],"72":[[18,2]],"77":[[5,4]],"80":[[25,3]],"88":[[31,2]],"93":[[5,2]],"96":[[5,2]],"1000":[[0,50]],"1300":[[13,2]],"1403":[[4,2]],"1547":[[5,2]],"1727":[[5,3]],"2007":[[5,2]],"2010":[[5,3]],"2061":[[7,3]],"2090":[[3,9]],"2100":[[10,5]],"2824":[[5,2]],"2828":[[5,7]],"2849":[[5,4]],"2851":[[4,2]],"2852":[[4,2]],"3000":[[9,2]],"5000":[[2,3]],"5348":[[5,2]],"6641":[[5,2]],"7008":[[18,2]],"7701":[[5,4]],"8805":[[31,2]],"9318":[[5,2]],"MHT30":[[1,10],[17,6]],"MHT":[[10,26],[1,10],[17,6]],"MFZ11":[[3,5],[5,2]],"MFZ":[[3,27],[5,8]],"RRA1":[[25,2]],"RRA":[[25,3]],"MFZ01":[[3,8],[5,3]],"GT17":[[0,35]],"GT":[[0,134]],"MFZ10":[[3,2]],"MFZ50":[[5,2],[3,2]],"HE":[[0,7]],"HE00":[[0,2]],"MFZ00":[[3,8]],"X51":[[4,2]],"X":[[4,2]],"K03":[[0,32]],"K":[[0,50],[2,2]],"TD03":[[0,4]],"TD":[[0,29]],"TF03":[[0,16]],"TF":[[0,16]],"GT20":[[0,24]],"MAT00":[[7,5]],"MAT":[[7,23]],"CZ00":[[0,3]],"CZ":[[0,4]],"GT14":[[0,15]],"GT15":[[0,19]],"KP39":[[0,14]],"KP":[[0,23]],"GT42":[[0,4]],"HX50":[[0,10]],"HX":[[0,21]],"GT22":[[0,21]],"NRN06":[[9,7]],"NRN":[[9,52],[8,12]],"MUZ":[[31,3]],"TD04":[[0,18]],"NRN04":[[8,3],[9,2]],"RHF40":[[0,17]],"RHF":[[0,42]],"NRN03":[[9,3]],"KAM02":[[0,3]],"KAM":[[0,5]],"B":[[0,9]],"MHT20":[[10,14]],"R2S":[[0,21]],"R":[[0,22]],"GT18":[[0,4]],"NRN02":[[9,3],[8,2]],"NRN07":[[9,4]],"ACS":[[7,3]],"GT25":[[0,4]],"RHF50":[[0,17]],"NRN08":[[9,4]],"GTR":[[0,2]],"MHT00":[[10,8]],"MAT06":[[7,2]],"K26":[[0,2]],"BV40":[[0,9]],"BV":[[0,17]],"MCT08":[[0,3]],"MCT":[[0,38]],"BM00":[[0,4]],"BM":[[0,5]],"1K02":[[5,2]],"1K":[[19,3],[5,2]],"03L2":[[4,2]],"03":[[4,4],[5,3]],"HX01":[[0,2]],"THM05":[[10,3]],"THM":[[10,7]],"S20":[[0,4]],"S":[[0,12]],"ACI04":[[7,2]],"ACI":[[7,6]],"NRN01":[[9,5]],"B10":[[0,2]],"NRN00":[[9,9]],"S30":[[0,3]],"T20":[[0,2]],"T":[[0,2]],"HX11":[[0,2]],"MCT03":[[0,2]],"MCT93":[[0,2]],"MCT95":[[0,3]],"JRONE":[[21,2]],"ACM":[[7,3]],"THK":[[10,4]],"RHF30":[[0,6]],"THI04":[[10,3]],"THI":[[10,8]],"5W":[[35,3]],"5W40":[[35,2]],"ACK":[[7,2]],"MUZ10":[[31,2]],"THI03":[[10,2]],"MCT07":[[0,5]],"MAT11":[[7,3]],"GT12":[[0,4]],"ACG":[[7,9]],"MAT90":[[7,2]],"NRN05":[[9,5],[8,5]],"K16":[[0,2]],"TD02":[[0,6]],"THG":[[10,4]],"GT16":[[0,2]],"K31":[[0,3]],"B01":[[0,2]],"KP35":[[0,7]],"NRN09":[[9,6]],"A13":[[4,3]],"A":[[4,3],[17,2]],"A27":[[17,2]],"S40":[[0,2]],"MGT":[[9,2]],"MCT10":[[0,4]],"MHT80":[[28,3]],"ACS03":[[7,2]],"FLP04":[[17,2]],"FLP":[[17,2]],"THI13":[[10,2]],"MAT02":[[7,2]],"03C1":[[5,2]],"WHT00":[[24,5]],"WHT":[[24,5]],"1K09":[[19,3]],"ACG08":[[7,2]],"THK06":[[10,2]],"K04":[[0,8]],"CW06":[[16,2]],"CW":[[16,2]],"B30":[[0,2]],"ACG21":[[7,2]],"MAT30":[[7,5]],"MST":[[14,2]],"MRT69":[[2,2]],"MRT":[[2,10]],"MAT70":[[7,2]],"RHF41":[[0,2]],"KY00":[[0,3]],"KY":[[0,3]],"CTVNT":[[0,4]],"KAM00":[[0,2]],"MCT97":[[0,2]],"PTFNAVRA":[[7,2]],"GTB":[[0,3]],"MVT00":[[13,7]],"MVT":[[13,8]],"BV43":[[0,2]],"BV39":[[0,2]],"BV45":[[0,2]],"GTB17":[[0,2]],"MCT90":[[0,6]],"MCT09":[[0,2]],"RKC":[[2,2]],"RKG19":[[2,2]],"RKG":[[2,3]],"RKK18":[[2,2]],"RKK":[[2,2]],"MRT00":[[2,6]]},"glob":[[0,519],[5,88],[7,73],[9,60],[10,55],[3,46],[4,35],[26,24],[2,24],[31,18],[20,18],[24,16],[27,15],[8,15],[17,14],[18,14],[28,13],[1,12],[13,11],[29,9],[25,8],[19,8],[37,6],[12,6],[30,5],[33,5],[36,5],[23,5],[32,5],[35,5],[14,5],[16,4],[22,3],[34,3],[40,3],[21,2],[39,2],[15,2],[38,2],[11,1]]};
+let KSTAT=null;
+function kindStats(){
+  if(KSTAT&&KSTAT.n===S.nom.length)return KSTAT;
+  const by=new Map(),glob=new Map();
+  const add=(key,kind,c)=>{let m=by.get(key);if(!m)by.set(key,m=new Map());m.set(kind,(m.get(kind)||0)+c)};
+  const kn=i=>KINDS[i]&&KINDS[i][0];
+  // если загружен свежий список 1С — считаем по нему, иначе по встроенной статистике
+  if(S.nom.length<200){for(const [k,list] of Object.entries(SEED_KINDS.by))for(const [i,c] of list)if(kn(i))add(k,kn(i),c);for(const [i,c] of SEED_KINDS.glob)if(kn(i))glob.set(kn(i),c)}
+  for(const it of S.nom){const kind=kindOf(it.name);if(!kind)continue;glob.set(kind,(glob.get(kind)||0)+1);
+    for(const k of artKeys(it.art||artFromName(it.name)))add(k,kind,1)}
+  return KSTAT={n:S.nom.length,by,glob};
+}
+// варианты вида для артикула: сначала угаданные по базе, потом самые частые
+function suggestKinds(art){
+  const st=kindStats(),score=new Map(),keys=artKeys(art);
+  keys.forEach((k,i)=>{const m=st.by.get(k);if(m)for(const [kind,c] of m)score.set(kind,(score.get(kind)||0)+c*(i===0?10:1))});
+  const guessed=[...score.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+  const tot=[...score.values()].reduce((a,b)=>a+b,0);
+  const sure=guessed.length&&score.get(guessed[0])/tot>=.6?guessed[0]:null;
+  const rest=[...st.glob.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).filter(k=>!score.has(k));
+  for(const k of KINDS)if(!guessed.includes(k[0])&&!rest.includes(k[0]))rest.push(k[0]);
+  return {guessed,rest,sure};
+}
+// похожие позиции из загруженного списка 1С — как образец названия
+function similarNames(art,lim=3){const k=artKeys(art)[0];if(!k)return[];const out=[];
+  for(const it of S.nom){const a=it.art||artFromName(it.name);if(a&&artKeys(a)[0]===k){out.push(it.name);if(out.length>=lim)break}}return out}
+// категории (как группы номенклатуры в 1С) и тип техники
+const CATS=[
+ ['Картриджи',['Картридж']],['Ремкомплекты',['Ремкомплект','Ремкомплект вестгейта']],
+ ['Прокладки',['Комплект прокладок','Прокладка выпускного коллектора','Прокладка']],
+ ['Актуаторы',['Актуатор','Моторчик актуатора','Скоба актуатора','Сектор']],
+ ['Геометрии',['Геометрия','Корзина геометрии']],
+ ['Корпуса и пластины',['Корпус турбины','Корпус компрессора','Корпус подшипников','Задняя пластина']],
+ ['Валы и колёса',['Вал','Колесо компрессора','Колесо турбины','Подшипник','Кольцо уплотнительное','Кольцо стопорное']],
+ ['Клапаны',['Клапан Wastegate','Клапан электромагнитный','Клапан','Датчик']],
+ ['Турбокомпрессоры',['Турбокомпрессор']],
+ ['Крепёж',['Болт','Гайка','Шпилька','Винт','Шайба','Хомут']],
+ ['Масла и фильтры',['Масло моторное','Фильтр масляный','Фильтр воздушный','Фильтр топливный','Фильтр']],
+ ['Шланги и патрубки',['Шланг','Патрубок','Интеркулер']]
+];
+const CAT_OF=new Map();for(const [c,ks] of CATS)for(const k of ks)CAT_OF.set(k,c);
+const CAT_NAMES=[...CATS.map(c=>c[0]),'Прочее'];
+const catOf=name=>CAT_OF.get(kindOf(name))||'Прочее';
+const VEH=['Легковые','Грузовые','Общее'];
+const TRUCK=/камаз|kamaz|газон|газ-|\bмаз\b|\bman\b|scania|скания|\bdaf\b|volvo fh|actros|axor|atego|renault (premium|magnum|kerax)|cummins|камминс|komatsu|caterpillar|\bcat\b|\bjcb\b|john deere|грузов|автобус|\bпаз\b|лиаз|нефаз|\bhino\b|isuzu (elf|forward|nqr|npr)|fuso|shacman|shaanxi|howo|sitrak|\bfaw\b|dongfeng|foton|yuchai|weichai|deutz|perkins|трактор|мтз|грейдер|экскаватор|спецтех|ямз|ммз|bogdan|county|hyundai hd|евро-?[345]|\bhx[3-9]\d|\bhe[2-9]\d\d|\bs[2-4][a-z]?-|\bk2[4-9]|\bgt3[0-9]|\bgt4[0-9]|tv[4-9]\d/i;
+function vehOf(name,art){const c=catOf(name);if(TRUCK.test(name+' '+(art||'')))return 'Грузовые';if(c==='Крепёж'||c==='Масла и фильтры'||c==='Шланги и патрубки')return 'Общее';return 'Легковые'}
+const buildName=(kind,art,mfr)=>[kind,art,mfr].map(s=>String(s||'').trim()).filter(Boolean).join(' ');
+const printName=kind=>(KIND_BY.get(kind)||[kind,kind])[1];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const dday=t=>{const d=new Date(t);return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})};
@@ -292,7 +396,7 @@ const S={
   db:null, mode:'loading', // loading | db | local | demo
   nom:[], nomMap:new Map(), meta:{locs:{main:'Основной склад',shop:'Цех'},chunks:0},
   counts:new Map(), pending:new Map(),
-  loc:LS.get('pc_loc','main'), tab:'count', filter:'all', listLimit:150,
+  loc:LS.get('pc_loc','main'), tab:'count', filter:'all', veh:'all', cat:'all', listLimit:150,
   nomChunks:new Map(), saving:0, err:null, slow:false
 };
 const locName=l=>(S.meta.locs&&S.meta.locs[l])||(l==='main'?'Основной склад':'Цех');
@@ -305,7 +409,8 @@ function getItem(key){
   return {key,art:n?n.art:c.art,name:n?n.name:c.name,unit:(c&&c.unit)||(n&&n.unit)||'шт',
     mfr:(c&&c.mfr!=null&&c.mfr!=='')?c.mfr:((n&&n.mfr)||(c&&c.mfr)||''),
     price:(c&&c.price!=null)?c.price:(n?n.price:null),stock:n?n.stock:null,inNom:!!n,log:(c&&c.log)||[],
-    n:n?n.n:undefined,ln:n?n.ln:undefined};
+    n:n?n.n:undefined,ln:n?n.ln:undefined,pname:(c&&c.pname)||'',
+    get cat(){return (c&&c.cat)||catOf(this.name)},get veh(){return (c&&c.veh)||vehOf(this.name,this.art)}};
 }
 const qIn=(it,l)=>it.log.reduce((s,e)=>s+(e.l===l?e.q:0),0);
 const qAll=it=>it.log.reduce((s,e)=>s+e.q,0);
@@ -407,11 +512,11 @@ function listTable(arr,lim){
   const rows=arr.slice(0,lim).map(it=>{
     const m=qIn(it,'main'),s=qIn(it,'shop'),t=m+s,cnt=it.log.length>0,st=it.stock,d=(cnt||st>0)&&st!=null?t-st:null,pr=it.price||0;
     const dc=d==null?'':Math.abs(d)<1e-9?'<span class="good">0</span>':`<span class="${d<0?'bad':'warn'}">${d>0?'+':'−'}${fmtN(Math.abs(d))}</span>`;
-    return `<tr data-key="${it.key}"><td class="a">${esc(it.art||'—')}${it.inNom?'':' <span class="tag warn">новая</span>'}</td><td>${esc(it.name)}</td><td>${esc(it.mfr)}</td>
+    return `<tr data-key="${it.key}"><td class="a">${esc(it.art||'—')}${it.inNom?'':' <span class="tag warn">новая</span>'}</td><td>${esc(it.name)}</td><td>${esc(it.mfr)}</td><td class="small muted">${esc(it.cat)}<br>${esc(it.veh)}</td>
       <td class="n">${m?fmtN(m):''}</td><td class="n">${s?fmtN(s):''}</td><td class="n"><b>${cnt?fmtN(t):'<span class="muted">—</span>'}</b></td>
       <td class="n">${st!=null?fmtN(st):''}</td><td class="n">${dc}</td><td class="n">${it.price!=null?fmtN(it.price):'<span class="warn">нет</span>'}</td><td class="n">${cnt&&pr?fmtN(Math.round(t*pr)):''}</td></tr>`}).join('');
-  return `<table class="dt"><thead><tr><th>Артикул</th><th>Наименование</th><th>Производитель</th><th class="n">${esc(locName('main'))}</th><th class="n">${esc(locName('shop'))}</th><th class="n">Факт</th><th class="n">По 1С</th><th class="n">Разница</th><th class="n">Цена</th><th class="n">Сумма</th></tr></thead><tbody>${rows}</tbody>
-   <tfoot><tr><td colspan="5">Итого по списку: ${arr.length} поз.</td><td class="n">${fmtN(sQ)}</td><td colspan="3"></td><td class="n">${fmtN(Math.round(sS))}</td></tr></tfoot></table>`;
+  return `<table class="dt"><thead><tr><th>Артикул</th><th>Наименование</th><th>Производитель</th><th>Категория</th><th class="n">${esc(locName('main'))}</th><th class="n">${esc(locName('shop'))}</th><th class="n">Факт</th><th class="n">По 1С</th><th class="n">Разница</th><th class="n">Цена</th><th class="n">Сумма</th></tr></thead><tbody>${rows}</tbody>
+   <tfoot><tr><td colspan="6">Итого по списку: ${arr.length} поз.</td><td class="n">${fmtN(sQ)}</td><td colspan="3"></td><td class="n">${fmtN(Math.round(sS))}</td></tr></tfoot></table>`;
 }
 function renderResults(){
   const q=$('q').value,box=$('results');
@@ -462,6 +567,13 @@ function renderList(){
   for(const it of items)for(const k in f)if(f[k](it))cnt[k]++;
   fb.innerHTML=FILTERS.map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.filter===k}">${l} <span class="muted">${cnt[k]}</span></button>`).join('');
   let arr=S.filter==='all'?items:items.filter(f[S.filter]);
+  // тип техники и категория
+  const vc={},cc={};for(const it of arr){vc[it.veh]=(vc[it.veh]||0)+1}
+  if(S.veh!=='all')arr=arr.filter(it=>it.veh===S.veh);
+  for(const it of arr){cc[it.cat]=(cc[it.cat]||0)+1}
+  $('fVeh').innerHTML=[['all','Вся техника'],...VEH.map(v=>[v,v])].map(([k,l])=>`<button data-veh="${k}" aria-pressed="${S.veh===k}">${l} <span class="muted">${k==='all'?Object.values(vc).reduce((a,b)=>a+b,0):(vc[k]||0)}</span></button>`).join('');
+  $('fCat').innerHTML=[['all','Все категории'],...CAT_NAMES.filter(c=>cc[c]).map(c=>[c,c])].map(([k,l])=>`<button data-cat="${esc(k)}" aria-pressed="${S.cat===k}">${esc(l)} <span class="muted">${k==='all'?arr.length:cc[k]}</span></button>`).join('');
+  if(S.cat!=='all')arr=arr.filter(it=>it.cat===S.cat);
   const q=$('lq').value.trim();
   if(q){const keys=new Set(search(q,100000).map(i=>i.key));arr=arr.filter(i=>keys.has(i.key))}
   arr.sort((a,b)=>String(a.art).localeCompare(String(b.art),'ru'));
@@ -480,6 +592,19 @@ function totals(){
     if(it.stock!=null&&(it.log.length||it.stock>0)){const d=tot-it.stock;if(Math.abs(d)>1e-9){T.diffN++;if(d<0)T.shortS+=-d*pr;else T.overS+=d*pr}}
   }
   T.sum=T.main.s+T.shop.s;return T;
+}
+// топ категорий по сумме на складе, с разбивкой легковые / грузовые / общее
+function catTable(){
+  const M=new Map();let tot=0;
+  for(const it of allItems()){const q=qAll(it);if(!q)continue;const s=q*(it.price||0);
+    let r=M.get(it.cat);if(!r)M.set(it.cat,r={q:0,s:0,v:{}});r.q+=q;r.s+=s;r.v[it.veh]=(r.v[it.veh]||0)+s;tot+=s}
+  if(!M.size)return '';
+  const rows=[...M.entries()].sort((a,b)=>b[1].s-a[1].s);
+  const vs=VEH.map(v=>rows.reduce((a,[,r])=>a+(r.v[v]||0),0));
+  return `<div class="card stack" style="padding:0;overflow:hidden"><div style="padding:14px 14px 0"><h2>По категориям</h2><div class="small muted">Сумма факта по закупочным ценам, сверху — самое дорогое</div></div>
+  <div class="tbl"><table class="dt" style="border:0;border-radius:0"><thead><tr><th>Категория</th><th class="n">Шт</th>${VEH.map(v=>`<th class="n">${v}</th>`).join('')}<th class="n">Итого</th><th class="n">Доля</th></tr></thead><tbody>
+  ${rows.map(([c,r])=>`<tr><td>${esc(c)}</td><td class="n">${fmtN(r.q)}</td>${VEH.map(v=>`<td class="n">${r.v[v]?fmtN(Math.round(r.v[v])):''}</td>`).join('')}<td class="n"><b>${fmtN(Math.round(r.s))}</b></td><td class="n">${tot?Math.round(r.s/tot*100):0}%</td></tr>`).join('')}
+  </tbody><tfoot><tr><td>Итого</td><td></td>${vs.map(x=>`<td class="n">${fmtN(Math.round(x))}</td>`).join('')}<td class="n">${fmtN(Math.round(tot))}</td><td class="n">100%</td></tr></tfoot></table></div></div>`;
 }
 function renderTot(){
   const T=totals(),p=$('p-tot');
@@ -500,6 +625,7 @@ function renderTot(){
     <div class="kpi"><div class="l">Недостача против 1С</div><div class="v num" style="color:var(--bad)">${money(T.shortS)}</div><div class="d">меньше, чем по 1С</div></div>
     <div class="kpi"><div class="l">Излишки против 1С</div><div class="v num" style="color:var(--warn)">${money(T.overS)}</div><div class="d">${T.diffN} поз. с расхождением</div></div>
   </div><div class="small muted">Пока подсчёт не закончен, недостача будет большой — непосчитанные позиции считаются как ноль.</div>`:''}
+  ${catTable()}
   <div class="card stack">
     <h2>Документ для 1С</h2>
     ${T.noPrice?`<div class="banner"><span><b>${T.noPrice} поз. без цены.</b> В 1С они встанут по 0 ₽ — допишите цену (Список → фильтр «Без цены»).</span></div>`:''}
@@ -513,7 +639,7 @@ function renderTot(){
     <h2>Как загрузить в 1С</h2>
     <ol class="steps">
       <li>Сначала на <b>копии базы</b>. В 1С должны быть склады «${esc(locName('main'))}» и «${esc(locName('shop'))}».</li>
-      <li><b>Новая номенклатура.</b> Справочник «Номенклатура» → <i>Загрузить из внешнего источника</i> → вставить лист 1 → сопоставить колонки (Наименование, Артикул, Производитель, Ед.) → загрузить. Если поля «Производитель» в 1С нет, колонку пропустите.</li>
+      <li><b>Новая номенклатура.</b> Справочник «Номенклатура» → <i>Загрузить из внешнего источника</i> → вставить лист 1 → сопоставить колонки: Наименование, <b>Наименование для печати</b> (оно идёт в счета и заказ-наряды, без артикула), Артикул, Производитель, Группа, Ед. → загрузить. «Код» 1С присвоит сам — это и есть внутренний номер. Если какого-то поля в 1С нет, колонку пропустите.</li>
       <li><b>Инвентаризация.</b> Документ «Инвентаризация запасов» → склад «${esc(locName('main'))}» → в таблице <i>Загрузить из внешнего источника</i> → вставить лист 2. Сопоставление — по <b>артикулу</b>. Красных (не найденных) строк быть не должно: если есть — значит, пропущен шаг 2.</li>
       <li>Проверить, что учётное количество заполнено, и итог совпал с суммой выше. Записать, провести. Так же лист 3 — для «${esc(locName('shop'))}».</li>
       <li>На основании инвентаризации: <b>«Оприходование запасов»</b> (излишки) и <b>«Списание запасов»</b> (недостачи).</li>
@@ -561,6 +687,12 @@ function openItem(key){
       <div class="field"><label for="shUnit">Ед.</label><input class="in" id="shUnit" value="${esc(it.unit)}"></div>
     </div>
     <div class="field"><label for="shMfr">Производитель</label><input class="in" id="shMfr" value="${esc(it.mfr)}" placeholder="например Garrett"></div>
+    ${it.inNom?'':`<div class="field"><label for="shName">Наименование</label><input class="in" id="shName" value="${esc(it.name)}"></div>
+    <div class="field"><label for="shPname">Наименование для печати</label><input class="in" id="shPname" value="${esc(it.pname||printName(kindOf(it.name)||''))}"></div>`}
+    <div class="map">
+      <div class="field"><label for="shCat">Категория</label><select class="in" id="shCat">${CAT_NAMES.map(c=>`<option ${c===it.cat?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div class="field"><label for="shVeh">Техника</label><select class="in" id="shVeh">${VEH.map(c=>`<option ${c===it.veh?'selected':''}>${c}</option>`).join('')}</select></div>
+    </div>
     <div><div class="sec"><h3>Записи по позиции</h3></div><div class="list log" id="shLog" style="margin-top:6px"></div></div>`;
   $('ov').hidden=false;
   $('shX').onclick=closeSheet;
@@ -591,6 +723,10 @@ function savePriceUnit(){
   if((p??null)!==(it.price??null))patch.price=(it.inNom&&p===nomP)?null:p;
   if(u!==it.unit)patch.unit=u;
   const mf=$('shMfr').value.trim();if(mf!==(it.mfr||''))patch.mfr=mf;
+  if($('shName')){const v=$('shName').value.trim();if(v&&v!==it.name)patch.name=v}
+  if($('shPname')){const v=$('shPname').value.trim();if(v!==(it.pname||''))patch.pname=v}
+  if($('shCat').value!==it.cat)patch.cat=$('shCat').value;
+  if($('shVeh').value!==it.veh)patch.veh=$('shVeh').value;
   if(Object.keys(patch).length)patchCount(sheetKey,it,patch);
 }
 function updBtns(){
@@ -615,8 +751,14 @@ function openNew(art){
     <div class="trow"><h2 style="margin:0">Новая позиция</h2><button class="sh-close" id="shX" aria-label="Закрыть">×</button></div>
     <div class="small muted">Её нет в списке из 1С. В файле для 1С она попадёт на лист «1 Новая номенклатура» — его загружают в справочник первым.</div>
     <div class="field"><label for="nArt">Артикул</label><input class="in mono" id="nArt" value="${esc(art)}" autocapitalize="characters"></div>
-    <div class="field"><label for="nName">Наименование</label><input class="in" id="nName" placeholder="например Картридж турбины GT1749V"></div>
-    <div class="field"><label for="nMfr">Производитель</label><input class="in" id="nMfr" placeholder="например Garrett, BorgWarner, IHI"></div>
+    <div class="field"><label for="nMfr">Производитель</label><input class="in" id="nMfr" placeholder="например Garrett, Melett, Jrone"></div>
+    <div class="field"><label>Что это</label><div class="kinds" id="nKinds"></div><div class="small muted" id="nSimilar"></div></div>
+    <div class="field"><label for="nName">Наименование (в 1С, с артикулом)</label><input class="in" id="nName" placeholder="выберите вид выше или впишите"></div>
+    <div class="field"><label for="nPname">Наименование для печати (без артикула)</label><input class="in" id="nPname" placeholder="так увидит клиент в документах"></div>
+    <div class="map">
+      <div class="field"><label for="nCat">Категория</label><select class="in" id="nCat">${CAT_NAMES.map(c=>`<option>${c}</option>`).join('')}</select></div>
+      <div class="field"><label for="nVeh">Техника</label><select class="in" id="nVeh">${VEH.map(c=>`<option>${c}</option>`).join('')}</select></div>
+    </div>
     <div class="map">
       <div class="field"><label for="nPrice">Цена закупки, ₽</label><input class="in" id="nPrice" inputmode="decimal"></div>
       <div class="field"><label for="nUnit">Ед.</label><input class="in" id="nUnit" value="шт"></div>
@@ -624,15 +766,44 @@ function openNew(art){
     <div class="field"><label for="nQty">Количество → ${esc(locName(S.loc))}</label><input class="in mono" id="nQty" inputmode="decimal" value="1"></div>
     <button class="btn pri big" id="nGo">Сохранить</button>`;
   $('ov').hidden=false;$('shX').onclick=closeSheet;
-  setTimeout(()=>$('nName').focus(),60);
+  // подсказки вида детали; наименование собирается само, пока его не правили руками
+  let kind=null,autoName=true,autoP=true,autoCat=true,autoVeh=true,showAll=false;
+  const regen=()=>{
+    const a=$('nArt').value.trim(),mf=$('nMfr').value.trim();
+    if(kind&&autoName)$('nName').value=buildName(kind,a,mf);
+    if(kind&&autoP)$('nPname').value=printName(kind);
+    const nm=$('nName').value;
+    if(autoCat)$('nCat').value=kindOf(nm)?catOf(nm):(kind?CAT_OF.get(kind)||'Прочее':'Прочее');
+    if(autoVeh)$('nVeh').value=vehOf(nm,a);
+  };
+  const drawKinds=()=>{
+    const a=$('nArt').value.trim(),{guessed,rest,sure}=suggestKinds(a);
+    const list=[...guessed.slice(0,4),...rest].slice(0,showAll?99:8);
+    $('nKinds').innerHTML=list.map(k=>`<button type="button" class="${guessed.includes(k)?'g':''}" aria-pressed="${k===kind}">${esc(k)}</button>`).join('')+(showAll?'':`<button type="button" class="more">ещё…</button>`);
+    const sim=similarNames(a);$('nSimilar').innerHTML=sim.length?'Похожие в базе: '+sim.map(esc).join(' · '):(guessed.length?'Подсвечено — что обычно бывает с таким началом артикула':'');
+    if(!kind&&sure){kind=sure;regen();drawKinds()}
+  };
+  $('nKinds').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.classList.contains('more')){showAll=true;drawKinds();return}
+    kind=b.textContent;autoName=true;autoP=true;regen();drawKinds();$('nMfr').value?$('nPrice').focus():$('nMfr').focus()};
+  $('nArt').oninput=()=>{kind=null;drawKinds();regen()};
+  $('nMfr').oninput=regen;
+  $('nName').oninput=()=>{autoName=false;regen()};
+  $('nPname').oninput=()=>{autoP=false};
+  $('nCat').onchange=()=>{autoCat=false};$('nVeh').onchange=()=>{autoVeh=false};
+  drawKinds();regen();
+  setTimeout(()=>$('nMfr').focus(),60);
   $('nGo').onclick=()=>{
     const a=$('nArt').value.trim(),nm=$('nName').value.trim();
     if(!a&&!nm){toast('Нужен артикул или название');return}
+    if(!nm){toast('Выберите, что это, или впишите наименование');return}
     const q=parseNum($('nQty').value)||0;
     const mf=$('nMfr').value.trim();
     const key=keyOf(a,nm,mf);
-    const base={art:a,name:nm||a,mfr:mf,unit:$('nUnit').value.trim()||'шт',price:parseNum($('nPrice').value),inNom:S.nomMap.has(key)};
-    if(q)addEntry(key,base,S.loc,q);else patchCount(key,base,{});
+    const base={art:a,name:nm,mfr:mf,unit:$('nUnit').value.trim()||'шт',price:parseNum($('nPrice').value),inNom:S.nomMap.has(key)};
+    const extra={pname:$('nPname').value.trim(),cat:autoCat?'':$('nCat').value,veh:autoVeh?'':$('nVeh').value};
+    if(q)addEntry(key,base,S.loc,q);
+    if(!base.inNom)patchCount(key,base,extra);else if(!q)patchCount(key,base,{});
     toast(`Добавлено: ${a||nm}`);closeSheet(true);
   };
 }
@@ -649,11 +820,11 @@ function exportRows(l,zero){
   rows.sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'ru'));return rows;
 }
 const H_INV=['Артикул','Номенклатура','Производитель','Ед.','Количество','Цена','Сумма'];
-const H_NEW=['Наименование','Артикул','Производитель','Единица измерения','Цена закупки'];
+const H_NEW=['Наименование','Наименование для печати','Артикул','Производитель','Группа','Техника','Единица измерения','Цена закупки'];
 function newNomRows(){
   return allItems().filter(it=>!it.inNom&&it.log.length&&qAll(it)!==0)
-    .sort((a,b)=>String(a.art).localeCompare(String(b.art),'ru'))
-    .map(it=>[it.name,it.art,it.mfr||'',it.unit,it.price??'']);
+    .sort((a,b)=>a.cat.localeCompare(b.cat,'ru')||String(a.art).localeCompare(String(b.art),'ru'))
+    .map(it=>[it.name,it.pname||printName(kindOf(it.name)||'')||it.name,it.art,it.mfr||'',it.cat,it.veh,it.unit,it.price??'']);
 }
 const cellTxt=v=>typeof v==='number'?String(v).replace('.',','):String(v??'').replace(/[\t\n]/g,' ');
 function tsv(l){
@@ -674,7 +845,7 @@ async function exportXlsx(){
   const wb=XLSX.utils.book_new();
   // 1. Новая номенклатура — грузится в справочник первой, чтобы 1С потом нашла все артикулы
   const nw=newNomRows();
-  const wsN=XLSX.utils.aoa_to_sheet([H_NEW,...nw]);wsN['!cols']=[{wch:44},{wch:18},{wch:16},{wch:10},{wch:12}];
+  const wsN=XLSX.utils.aoa_to_sheet([H_NEW,...nw]);wsN['!cols']=[{wch:44},{wch:34},{wch:18},{wch:16},{wch:18},{wch:10},{wch:10},{wch:12}];
   XLSX.utils.book_append_sheet(wb,wsN,'1 Новая номенклатура');
   // 2–3. Документ инвентаризации по каждому складу
   let n=2;
@@ -686,10 +857,10 @@ async function exportXlsx(){
   }
   // Сверка с 1С (для себя, в 1С не грузится)
   const items=allItems().sort((a,b)=>String(a.art).localeCompare(String(b.art),'ru'));
-  const all=[['Артикул','Номенклатура','Производитель','Ед.',locName('main'),locName('shop'),'Итого факт','По 1С','Разница','Цена','Сумма факт','Сумма разницы','Новая']];
+  const all=[['Артикул','Номенклатура','Производитель','Категория','Техника','Ед.',locName('main'),locName('shop'),'Итого факт','По 1С','Разница','Цена','Сумма факт','Сумма разницы','Новая']];
   for(const it of items){if(!it.log.length&&!(it.stock>0))continue;const m=qIn(it,'main'),s=qIn(it,'shop'),t=m+s,d=it.stock!=null?t-it.stock:'';const pr=it.price||0;
-    all.push([it.art,it.name,it.mfr||'',it.unit,m,s,t,it.stock??'',d,it.price??'',Math.round(t*pr*100)/100,d===''?'':Math.round(d*pr*100)/100,it.inNom?'':'да'])}
-  const wsA=XLSX.utils.aoa_to_sheet(all);wsA['!cols']=[{wch:18},{wch:40},{wch:14},{wch:5},{wch:10},{wch:10},{wch:10},{wch:9},{wch:9},{wch:10},{wch:12},{wch:13},{wch:7}];
+    all.push([it.art,it.name,it.mfr||'',it.cat,it.veh,it.unit,m,s,t,it.stock??'',d,it.price??'',Math.round(t*pr*100)/100,d===''?'':Math.round(d*pr*100)/100,it.inNom?'':'да'])}
+  const wsA=XLSX.utils.aoa_to_sheet(all);wsA['!cols']=[{wch:18},{wch:40},{wch:14},{wch:16},{wch:10},{wch:5},{wch:10},{wch:10},{wch:10},{wch:9},{wch:9},{wch:10},{wch:12},{wch:13},{wch:7}];
   XLSX.utils.book_append_sheet(wb,wsA,'Сверка с 1С');
   const lg=[['Дата','Время','Помещение','Артикул','Наименование','Производитель','Кол-во']];
   const ents=[];for(const it of items)for(const e of it.log)ents.push([e,it]);ents.sort((a,b)=>a[0].t-b[0].t);
@@ -885,6 +1056,8 @@ $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();con
 $('qClear').onclick=()=>{$('q').value='';renderResults();renderRecent();$('q').focus()};
 let lT;$('lq').addEventListener('input',()=>{clearTimeout(lT);lT=setTimeout(()=>{S.listLimit=150;renderList()},120)});
 $('filters').addEventListener('click',e=>{const b=e.target.closest('button[data-f]');if(!b)return;S.filter=b.dataset.f;S.listLimit=150;renderList()});
+$('fVeh').addEventListener('click',e=>{const b=e.target.closest('button[data-veh]');if(!b)return;S.veh=b.dataset.veh;S.cat='all';S.listLimit=150;renderList()});
+$('fCat').addEventListener('click',e=>{const b=e.target.closest('button[data-cat]');if(!b)return;S.cat=b.dataset.cat;S.listLimit=150;renderList()});
 document.addEventListener('click',e=>{
   const u=e.target.closest('[data-undo]');
   if(u){e.stopPropagation();const [k,id]=u.dataset.undo.split('|');removeEntry(k,id);toast('Запись удалена');return}
@@ -929,6 +1102,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261203-1748 -->
+<!-- build 20261207-1314 -->
 </body>
 </html>
