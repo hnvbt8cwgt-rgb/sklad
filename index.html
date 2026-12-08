@@ -167,7 +167,21 @@ button.row:active{background:var(--hover)}
 /* кнопка камеры в поиске */
 .searchbox .cam{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-fg);display:flex;align-items:center;justify-content:center}
 .searchbox .cam svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.searchbox input{padding-right:94px}
+.searchbox input{padding-right:138px}
+.searchbox .mic{right:90px;background:var(--raised);color:var(--accent-hi);border:1px solid var(--accent-line)}
+/* голосовой ввод */
+.vc-live{display:flex;align-items:center;gap:12px;font-size:15px}
+.vc-dot{width:14px;height:14px;border-radius:50%;background:var(--bad);flex:none}
+.vc-dot.on{box-shadow:0 0 0 6px var(--bad-soft)}
+@media (prefers-reduced-motion:no-preference){.vc-dot.on{animation:vcp 1s ease-in-out infinite}@keyframes vcp{50%{box-shadow:0 0 0 10px transparent}}}
+.vc-said{font-size:13px;color:var(--muted)}
+.vc-said b{color:var(--fg);font-weight:500}
+.vc-pick{border:1px solid var(--line-strong);background:var(--raised);border-radius:var(--r);padding:10px 12px;text-align:left;width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+.vc-pick[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.vc-pick .a{font-family:var(--f-mono);font-weight:600}
+.vc-pick .n{grid-column:1/2;font-size:12px;color:var(--muted)}
+.vc-pick .s{grid-row:1/3;grid-column:2;align-self:center;font-size:11px;color:var(--faint)}
+.vc-help{font-size:12px;color:var(--faint);line-height:1.6}
 /* сканер */
 .scan{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center}
 .scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -304,6 +318,7 @@ nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:0;
     <div class="searchbox">
       <input class="in" id="q" type="search" placeholder="Артикул или название" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Поиск по артикулу">
       <button class="x" id="qClear" aria-label="Очистить">×</button>
+      <button class="cam mic" id="micBtn" type="button" aria-label="Сказать голосом"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
       <button class="cam" id="camBtn" type="button" aria-label="Сканировать камерой"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></button>
     </div>
     <div id="results"></div>
@@ -934,7 +949,7 @@ function renderSheetInfo(){
   $('shLog').innerHTML=log.length?log.map(e=>`<div class="row"><span class="small"><b class="mono">${e.q>0?'+':''}${fmtN(e.q)}</b> · ${esc(locName(e.l))}${e.s?' · '+esc(e.s):''}</span><span class="small muted mono">${dday(e.t)} ${hhmm(e.t)}</span><button class="undo" data-undo="${sheetKey}|${e.id}">Удалить</button></div>`).join(''):`<div class="empty small">Ещё не считали</div>`;
 }
 function closeSheet(ok){
-  $('ov').hidden=true;sheetKey=null;
+  $('ov').hidden=true;sheetKey=null;if(typeof stopVoice==='function'&&VC.rec)stopVoice();
   // после «Добавить» по скану — камера открывается снова, можно сразу сканировать следующую
   const loop=scanLoop;scanLoop=false;if(ok===true&&loop){setTimeout(openScanner,200);return}
   if(ok===true&&S.tab==='count'){$('q').value='';renderResults();renderRecent();$('q').focus()}
@@ -1470,6 +1485,177 @@ function handleCode(raw,src){
   beep(false);closeScanner();if(S.tab!=='count')setTab('count');$('q').value=t;renderResults();toast('Нет в списке — можно добавить новую позицию');
 }
 
+/* ======================================================================
+   ГОЛОСОВОЙ ВВОД
+   «GT1749V три штуки», «плюс два», «ровно пять», «полка С1-3», «отмена».
+   Распознаёт речь сам телефон/браузер (Web Speech). Если он не может —
+   поле для диктовки с клавиатуры iPhone; разбор фразы тот же.
+   Артикул не угадываем «с нуля», а подбираем ближайший из своего списка.
+   ====================================================================== */
+const NUMW={'ноль':0,'нуль':0,'один':1,'одна':1,'одну':1,'одно':1,'раз':1,'два':2,'две':2,'три':3,'четыре':4,'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,
+  'одиннадцать':11,'двенадцать':12,'тринадцать':13,'четырнадцать':14,'пятнадцать':15,'шестнадцать':16,'семнадцать':17,'восемнадцать':18,'девятнадцать':19,
+  'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90,
+  'сто':100,'двести':200,'триста':300,'четыреста':400,'пятьсот':500,'шестьсот':600,'семьсот':700,'восемьсот':800,'девятьсот':900,'тысяча':1000,'тысячу':1000,'полтора':1.5,'пол':0.5};
+// английские буквы, как их произносят по-русски
+const LETW={'эй':'A','а':'A','би':'B','бэ':'B','си':'C','цэ':'C','ди':'D','дэ':'D','е':'E','и':'E','эф':'F','джи':'G','жи':'G','гэ':'G','же':'G','эйч':'H','аш':'H','ха':'H','ай':'I',
+  'джей':'J','жей':'J','кей':'K','кэй':'K','ка':'K','эль':'L','эл':'L','эм':'M','эн':'N','о':'O','пи':'P','пэ':'P','кью':'Q','ку':'Q','ар':'R','эр':'R','эс':'S','ти':'T','тэ':'T',
+  'ю':'U','ви':'V','вэ':'V','икс':'X','уай':'Y','игрек':'Y','зет':'Z','зэт':'Z','зед':'Z'};
+const VMFR=[['Tenbores',/^(tbs|тбс|тенборс|тенборес|tenbores|ти би эс)$/],['Jrone',/^(jrone|джрон|джироне|жрон)$/],['E&E Turbo',/^(e&e|ии|е и|е е)$/],['SL Turbo',/^(sl|эс эль|эсэль)$/]];
+const VKIND=new RegExp('^('+KINDS.map(k=>k[0].toLowerCase()).sort((a,b)=>b.length-a.length).join('|')+')\\s+','i');
+// слова-числа → цифры: «семнадцать сорок девять» → «17 49», «двадцать один» → «21»
+function wordsToNums(tokens){
+  const out=[];let acc=null;
+  const flush=()=>{if(acc!=null){out.push(String(acc));acc=null}};
+  for(const t of tokens){const v=NUMW[t];
+    if(v==null){flush();out.push(t);continue}
+    if(acc==null)acc=v;
+    else if(v===1000)acc*=1000;
+    else if(acc>=100&&acc%100===0&&v<100)acc+=v;
+    else if(acc>=20&&acc%10===0&&acc<100&&v<10)acc+=v;
+    else{flush();acc=v}}
+  flush();return out;
+}
+// часть фразы с артикулом → латиница для сравнения
+function voiceArt(tokens){
+  let o='';for(let i=0;i<tokens.length;i++){let t=tokens[i];
+    if(t==='дабл'&&(tokens[i+1]==='ю'||tokens[i+1]==='в')){o+='W';i++;continue}
+    if(t==='тире'||t==='дефис'||t==='черточка'||t==='минус')continue;
+    if(LETW[t]){o+=LETW[t];continue}
+    o+=normArt(t,PHON)}
+  return o;
+}
+// слова названия для сравнения: «Болт М8х16» → болт м8 16; латинские m/x/c… → русские
+const LAT_CY={m:'м',x:'х',c:'с',a:'а',e:'е',o:'о',p:'р',k:'к',t:'т',h:'н',b:'в'};
+function nameWords(s){return String(s).toLowerCase().replace(/ё/g,'е').replace(/[a-z]/g,c=>LAT_CY[c]||c)
+  .replace(/(\d)\s*[х*]\s*(\d)/g,'$1 $2').replace(/[,.;:()«»"\/]/g,' ').split(/\s+/)
+  .filter(w=>w&&!/^(на|по|и|с|для|х|шт|штук|штуки|штука)$/.test(w)&&!NUMW[w])}
+function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,i)=>i);
+  for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+// разбор одной фразы → {cmd} или {items:[кандидаты], qty, mode, mfr, raw}
+function parseVoice(text){
+  const raw=String(text||'').trim();let s=raw.toLowerCase().replace(/ё/g,'е').replace(/[.,!?;«»"]/g,' ').replace(/\s+/g,' ').trim();
+  if(!s)return null;
+  if(/^(отмена|отмени|отменить|удали|удалить|назад)(\s|$)/.test(s))return {cmd:'undo',raw};
+  if(/^(да|добавь|добавить|верно|подтверждаю|ок|окей|готово)$/.test(s))return {cmd:'yes',raw};
+  if(/^(нет|не то|неверно|стоп|хватит|закрой|выход)$/.test(s))return {cmd:'no',raw};
+  let m=s.match(/^(полка|стеллаж|ячейка|зона)\s+(.+)$/);
+  if(m){const key=voiceArt(wordsToNums(m[2].split(' ')));const zs=zonesOf(S.loc).map(z=>[z,lev(voiceArt(wordsToNums(z.name.toLowerCase().replace(/[-–]/g,' ').split(' '))),key)]).sort((a,b)=>a[1]-b[1]);
+    return {cmd:'zone',zone:zs.length&&zs[0][1]<=2?zs[0][0]:null,raw}}
+  let toks=wordsToNums(s.split(' '));
+  // количество: «3 штуки», «ровно 5», «плюс 2», «количество 4»
+  let qty=null,mode='add';
+  const isNum=t=>/^\d+([.,]\d+)?$/.test(t),num=t=>parseFloat(t.replace(',','.'));
+  for(let i=toks.length-1;i>=0;i--){
+    if(/^(шт|штук|штуки|штука|штучки|единиц|позиций|шт\.)$/.test(toks[i])&&i>0&&isNum(toks[i-1])){qty=num(toks[i-1]);toks.splice(i-1,2);break}
+    if(/^(ровно|итого|всего|остаток)$/.test(toks[i])&&isNum(toks[i+1]||'')){qty=num(toks[i+1]);mode='set';toks.splice(i,2);break}
+    if(/^(плюс|добавь|добавить|количество|кол-во)$/.test(toks[i])&&isNum(toks[i+1]||'')){qty=num(toks[i+1]);toks.splice(i,2);break}
+  }
+  toks=toks.filter(t=>!/^(штук|штуки|шт|артикул|позиция)$/.test(t));
+  if(!toks.length)return {items:[],qty,mode,raw,repeat:true};
+  // производитель
+  let mfr=null;const joined=toks.join(' ');
+  for(const [v,re] of VMFR){for(let k=Math.min(3,toks.length);k>=1;k--){const tail=toks.slice(-k).join(' ');if(re.test(tail)){mfr=v;toks=toks.slice(0,-k);break}}if(mfr)break}
+  // вид детали в начале фразы — подсказка, не обязателен
+  let kind=null;const km=toks.join(' ').match(VKIND);if(km){kind=KINDS.find(k=>k[0].toLowerCase()===km[1].toLowerCase())[0];toks=toks.join(' ').slice(km[0].length).split(' ').filter(Boolean)}
+  const va=voiceArt(toks),vws=nameWords(joined);
+  const items=allItems(),sc=[];
+  for(const it of items){const ia=normArt(it.art);let d=Infinity;
+    if(ia&&va){d=lev(ia,va);if(ia.startsWith(va)&&va.length>=4)d=Math.min(d,(ia.length-va.length)*.5);d=d/Math.max(4,ia.length)}
+    // позиции без артикула (болты и т. п.) — по словам названия
+    if(!ia||d>.5){const ln=' '+nameWords(it.name+' '+(it.mfr||'')).join(' ')+' ';
+      const hit=vws.filter(w=>ln.includes(' '+w+' ')||(w.length>3&&ln.includes(' '+w))).length;if(vws.length&&hit)d=Math.min(d,1-hit/vws.length+.12)}
+    if(mfr&&it.mfr===mfr)d-=.05;if(mfr&&it.mfr&&it.mfr!==mfr)d+=.08;
+    if(kind&&kindOf(it.name)===kind)d-=.03;
+    if(d<=.45)sc.push([d,it]);
+  }
+  sc.sort((a,b)=>a[0]-b[0]);
+  return {items:sc.slice(0,4).map(x=>({it:x[1],d:x[0]})),qty,mode,mfr,kind,art:va,raw};
+}
+
+let VC={rec:null,on:false,res:null,pick:null,loop:false,expect:false};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function openVoice(){
+  sheetKey=null;scanLoop=false;
+  try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume&&audioCtx.resume()}catch(e){}
+  $('sheet').innerHTML=`<div class="trow"><h2 style="margin:0">Голосом</h2><button class="sh-close" id="shX" aria-label="Закрыть">×</button></div>
+    <div class="vc-live"><span class="vc-dot" id="vcDot"></span><span id="vcState">Готов</span></div>
+    <div class="vc-said" id="vcSaid"></div>
+    <div id="vcBody" class="stack"></div>
+    <div class="field" id="vcTypeBox" hidden><label for="vcType">Скажите в микрофон клавиатуры или впишите</label><input class="in" id="vcType" placeholder="например: GT1749V три штуки" enterkeyhint="go" autocomplete="off"></div>
+    <div class="btns"><button class="btn" id="vcAgain" type="button">Сказать ещё раз</button></div>
+    <div class="vc-help">Примеры: «GT1749V три штуки» · «ремкомплект K03 Jrone две штуки» · «ровно пять» · «плюс два» · «полка С1-3» · «отмена». После показа скажите «да» или нажмите «Добавить».</div>`;
+  $('ov').hidden=false;$('shX').onclick=()=>{VC.loop=false;stopVoice();closeSheet()};
+  $('vcAgain').onclick=()=>listenVoice();
+  $('vcType').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();onVoiceText([$('vcType').value]);$('vcType').value=''}};
+  listenVoice();
+}
+function voiceFallback(msg){
+  $('vcDot').classList.remove('on');$('vcState').textContent=msg;$('vcTypeBox').hidden=false;setTimeout(()=>$('vcType').focus(),50);
+}
+function stopVoice(){VC.on=false;try{VC.rec&&VC.rec.abort()}catch(e){}VC.rec=null}
+function listenVoice(){
+  stopVoice();
+  if(!SR){voiceFallback('Здесь встроенного распознавания нет — нажмите 🎤 на клавиатуре и скажите фразу.');return}
+  const r=new SR();VC.rec=r;r.lang='ru-RU';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
+  let finals=null;
+  r.onstart=()=>{VC.on=true;$('vcDot').classList.add('on');$('vcState').textContent=VC.expect?'Скажите «да» или новую фразу…':'Говорите…';$('vcTypeBox').hidden=true};
+  r.onresult=e=>{const res=e.results[e.results.length-1];$('vcSaid').innerHTML='Слышу: <b>'+esc(res[0].transcript)+'</b>';
+    if(res.isFinal){finals=[...res].map(a=>a.transcript)}};
+  r.onerror=e=>{VC.on=false;if(e.error==='no-speech'){$('vcState').textContent='Ничего не услышал';$('vcDot').classList.remove('on');return}
+    if(e.error==='aborted')return;
+    voiceFallback(e.error==='network'?'Без интернета распознавание здесь не работает — нажмите 🎤 на клавиатуре и скажите фразу.':
+      e.error==='not-allowed'||e.error==='service-not-allowed'?'Нет доступа к микрофону. Можно нажать 🎤 на клавиатуре и сказать фразу.':'Не получилось распознать ('+e.error+'). Нажмите 🎤 на клавиатуре.')};
+  r.onend=()=>{VC.on=false;if($('vcDot'))$('vcDot').classList.remove('on');if(finals)onVoiceText(finals);else if($('vcState')&&/Говорите|Скажите/.test($('vcState').textContent))$('vcState').textContent='Готов'};
+  try{r.start()}catch(e){voiceFallback('Нажмите 🎤 на клавиатуре и скажите фразу.')}
+}
+// из нескольких вариантов распознавания берём тот, что лучше совпал со списком
+function onVoiceText(alts){
+  alts=alts.filter(Boolean);if(!alts.length)return;
+  let best=null;for(const a of alts){const p=parseVoice(a);if(!p)continue;if(p.cmd){best=p;break}
+    const sc=p.items.length?p.items[0].d:9;if(!best||best.cmd||sc<(best.items.length?best.items[0].d:9))best=p}
+  if(!best)return;$('vcSaid').innerHTML='Вы сказали: <b>'+esc(best.raw)+'</b>';
+  if(best.cmd==='yes'){if(VC.res&&VC.pick)voiceCommit();return}
+  if(best.cmd==='no'){VC.res=null;VC.expect=false;$('vcBody').innerHTML='';$('vcState').textContent='Отменено';return}
+  if(best.cmd==='undo'){const last=[];for(const it of allItems())for(const e of it.log)last.push([e,it]);last.sort((a,b)=>b[0].t-a[0].t);
+    if(last.length){removeEntry(last[0][1].key,last[0][0].id);beep();toast('Отменено: '+(last[0][1].art||last[0][1].name)+' '+(last[0][0].q>0?'+':'')+fmtN(last[0][0].q))}else toast('Нечего отменять');return}
+  if(best.cmd==='zone'){if(best.zone){setZone(best.zone.id);beep();toast('Полка: '+best.zone.name);$('vcState').textContent='Полка: '+best.zone.name}else{beep(false);$('vcState').textContent='Такой полки не нашёл'}return}
+  // «плюс два» без артикула — к последней позиции
+  if(best.repeat&&best.qty!=null){if(VC.pick){VC.res={...VC.res,qty:best.qty,mode:best.mode};renderVoice();return}
+    const last=[];for(const it of allItems())for(const e of it.log)last.push([e,it]);last.sort((a,b)=>b[0].t-a[0].t);
+    if(last.length){VC.res={items:[{it:last[0][1],d:0}],qty:best.qty,mode:best.mode,raw:best.raw};VC.pick=last[0][1].key;renderVoice();return}}
+  VC.res=best;VC.pick=best.items.length?best.items[0].it.key:null;renderVoice();
+}
+function renderVoice(){
+  const R=VC.res,box=$('vcBody');if(!box)return;
+  if(!R.items.length){beep(false);VC.expect=false;
+    box.innerHTML=`<div class="card empty" style="padding:16px"><b>Не нашёл в списке</b>Распознано: <span class="mono">${esc(R.art||R.raw)}</span></div>
+      <button class="btn pri big" id="vcNew">+ Новая позиция «${esc(R.art||R.raw)}»</button>`;
+    $('vcNew').onclick=()=>{stopVoice();openNew(R.art||R.raw)};$('vcState').textContent='Не нашёл';return}
+  const it=getItem(VC.pick)||R.items[0].it,cur=qIn(it,S.loc),q=R.qty==null?1:R.qty,sure=R.items.length===1||R.items[1].d-R.items[0].d>.12;
+  box.innerHTML=(R.items.length>1?`<div class="stack" style="gap:6px">${R.items.map(x=>`<button class="vc-pick" data-k="${x.it.key}" aria-pressed="${x.it.key===it.key}"><span class="a">${esc(x.it.art||'—')}</span><span class="s">${x.d<.05?'точно':x===R.items[0]?'ближе всего':'похоже'}</span><span class="n">${esc(x.it.name)}${x.it.mfr?' · '+esc(x.it.mfr):''}</span></button>`).join('')}</div>`:
+     `<div class="vc-pick" aria-pressed="true"><span class="a">${esc(it.art||'—')}</span><span class="s">${esc(locName(S.loc))}: ${fmtN(cur)}</span><span class="n">${esc(it.name)}${it.mfr?' · '+esc(it.mfr):''}</span></div>`)+
+    `<div class="map"><div class="field"><label for="vcQ">${R.mode==='set'?'Поставить ровно':'Добавить'}</label><input class="in mono" id="vcQ" inputmode="decimal" value="${fmtIn(q)}" style="font-size:24px;text-align:center"></div>
+       <div class="field"><label>&nbsp;</label><button class="btn" id="vcMode">${R.mode==='set'?'Режим: ровно':'Режим: плюс'}</button></div></div>
+     <button class="btn pri big" id="vcGo">${R.mode==='set'?`Поставить ровно ${fmtN(q)}`:`Добавить ${fmtN(q)}`} → ${esc(locName(S.loc))}${activeZone()?' · '+esc(activeZone().name):''}</button>`;
+  box.querySelectorAll('.vc-pick[data-k]').forEach(b=>b.onclick=()=>{VC.pick=b.dataset.k;renderVoice()});
+  $('vcMode').onclick=()=>{R.mode=R.mode==='set'?'add':'set';renderVoice()};
+  $('vcQ').oninput=()=>{const n=parseNum($('vcQ').value);R.qty=n;$('vcGo').textContent=`${R.mode==='set'?'Поставить ровно':'Добавить'} ${fmtN(n||0)} → ${locName(S.loc)}`};
+  $('vcGo').onclick=voiceCommit;
+  beep(sure);$('vcState').textContent=sure?'Нашёл — скажите «да» или нажмите':'Выберите вариант';
+  // ждём «да» голосом
+  VC.expect=true;if(SR&&$('vcTypeBox').hidden)setTimeout(()=>{if(VC.res&&!VC.on&&!$('ov').hidden)listenVoice()},350);
+}
+function voiceCommit(){
+  const R=VC.res,it=getItem(VC.pick);if(!R||!it)return;
+  const q=parseNum($('vcQ').value);if(q==null||(R.mode!=='set'&&!q)){toast('Впишите количество');return}
+  const d=R.mode==='set'?q-qIn(it,S.loc):q;if(Math.abs(d)<1e-9){toast('Уже ровно '+fmtN(q));return}
+  stopVoice();addEntry(it.key,it,S.loc,d);beep();
+  toast(`${d>0?'+':''}${fmtN(d)} · ${it.art||it.name} · ${locName(S.loc)}`);
+  VC.res=null;VC.pick=null;VC.expect=false;$('vcBody').innerHTML='';$('vcSaid').innerHTML='';
+  // сразу слушаем следующую позицию
+  if(SR&&$('vcTypeBox').hidden)setTimeout(()=>{if(!$('ov').hidden)listenVoice()},400);else{$('vcState').textContent='Записано. Следующая позиция';$('vcType')&&$('vcType').focus()}
+}
+
 /* ---------- events ---------- */
 function setTab(t){
   S.tab=t;document.querySelectorAll('nav.tabs button').forEach(b=>b.toggleAttribute('aria-current',false));
@@ -1505,6 +1691,7 @@ document.addEventListener('keydown',e=>{
 });
 $('zoneBtn').onclick=openZones;
 $('camBtn').onclick=openScanner;
+$('micBtn').onclick=openVoice;
 $('scanX').onclick=()=>{scanLoop=false;closeScanner()};
 $('scanType').onclick=()=>{scanLoop=false;closeScanner();setTab('count');$('q').focus()};
 $('zAdd').onclick=()=>{const z=addZone($('zNew').value,S.loc);if(!z){toast('Впишите название полки');return}$('zNew').value='';toast('Полка добавлена: '+z.name)};
@@ -1550,6 +1737,6 @@ let slowT=setTimeout(()=>{S.slow=true;updConn()},10000);
 <script>
 if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
-<!-- build 20261207-2250 -->
+<!-- build 20261208-0921 -->
 </body>
 </html>
